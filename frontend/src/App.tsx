@@ -16,18 +16,24 @@ import {
   AlertTriangle,
   X,
   Plus,
+  Box,
+  Recycle,
+  FolderKanban,
 } from 'lucide-react';
 import { formatApiError, makeMember, validateRequest } from './validation';
 import { fetchPresets, getExportUrl, runOptimization } from './api';
 import { InputGridPanel } from './components/InputGridPanel';
 import { BeamViewport } from './components/BeamViewport';
+import { Beam3DViewport } from './components/Beam3DViewport';
 import { CuttingStockDashboard } from './components/CuttingStockDashboard';
 import { BBSScheduleTable } from './components/BBSScheduleTable';
 import { EurocodeAuditPanel } from './components/EurocodeAuditPanel';
+import { OffcutInventoryPanel } from './components/OffcutInventoryPanel';
+import { ProjectsDashboardModal } from './components/ProjectsDashboardModal';
 import { RFQModal } from './components/RFQModal';
 import type { OptimizationRequest, OptimizationResponse, PresetItem } from './types';
 
-type TabKey = 'viewport' | 'cutting' | 'bbs' | 'audit';
+type TabKey = 'viewport' | 'view3d' | 'cutting' | 'offcuts' | 'bbs' | 'audit';
 
 export default function App() {
   const [presets, setPresets] = useState<PresetItem[]>([]);
@@ -44,6 +50,7 @@ export default function App() {
   const issues = useMemo(() => (request ? validateRequest(request) : []), [request]);
   const [showDownloads, setShowDownloads] = useState(false);
   const [showRFQ, setShowRFQ] = useState(false);
+  const [showProjects, setShowProjects] = useState(false);
 
   const executeOptimize = async (payload: OptimizationRequest) => {
     const id = ++reqCounter.current;
@@ -149,6 +156,16 @@ export default function App() {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowProjects(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs font-medium transition"
+            title="Saved Projects & Revision Comparison"
+          >
+            <FolderKanban className="w-3.5 h-3.5 text-orange-400" />
+            Projects
+          </button>
+
           {/* Run Optimize CTA */}
           <button
             type="button"
@@ -323,10 +340,12 @@ export default function App() {
             <div className="flex items-center gap-1">
               {(
                 [
-                  { key: 'viewport', label: '2D Beam Drawing', icon: Ruler },
-                  { key: 'cutting', label: '12m Cutting & Waste', icon: Scissors },
-                  { key: 'bbs', label: 'BS 8666 Schedule', icon: Table2 },
-                  { key: 'audit', label: 'Eurocode 2 Audit', icon: ShieldCheck },
+                  { key: 'viewport', label: '2D Drawing', icon: Ruler },
+                  { key: 'view3d', label: '3D Cage', icon: Box },
+                  { key: 'cutting', label: '12m Cutting & Cost', icon: Scissors },
+                  { key: 'offcuts', label: 'Offcut Inventory', icon: Recycle },
+                  { key: 'bbs', label: 'BS 8666', icon: Table2 },
+                  { key: 'audit', label: 'EC2 Audit', icon: ShieldCheck },
                 ] as const
               ).map(({ key, label, icon: Icon }) => (
                 <button
@@ -397,7 +416,24 @@ export default function App() {
                     }}
                   />
                 )}
+                {activeTab === 'view3d' && (
+                  <Beam3DViewport
+                    result={viewResult}
+                    selectedMemberName={selectedMemberName}
+                    onSelectMemberName={(name) => {
+                      const idx = request?.members.findIndex((m) => m.member_name === name) ?? 0;
+                      if (idx >= 0) setActiveMemberIdx(idx);
+                    }}
+                  />
+                )}
                 {activeTab === 'cutting' && <CuttingStockDashboard result={result} />}
+                {activeTab === 'offcuts' && request && (
+                  <OffcutInventoryPanel
+                    request={request}
+                    result={result}
+                    onChangeRequest={setRequest}
+                  />
+                )}
                 {activeTab === 'bbs' && <BBSScheduleTable result={result} />}
                 {activeTab === 'audit' && <EurocodeAuditPanel result={result} />}
               </>
@@ -407,6 +443,15 @@ export default function App() {
       </div>
 
       {showRFQ && result && <RFQModal result={result} onClose={() => setShowRFQ(false)} />}
+      {showProjects && (
+        <ProjectsDashboardModal
+          onLoadProject={(req) => {
+            setRequest(req);
+            setActiveMemberIdx(0);
+          }}
+          onClose={() => setShowProjects(false)}
+        />
+      )}
     </div>
   );
 }

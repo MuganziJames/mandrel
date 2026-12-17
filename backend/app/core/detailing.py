@@ -40,13 +40,15 @@ def _split_long_bar(
     bob_allowance_mm: int = 0,
 ) -> list[tuple[float, float]]:
     """Split a straight bar run [x_start, x_end] into lapped segments <= stock_length_mm."""
+    # Reserve 50 mm rounding margin so round_up_25mm never exceeds stock_length_mm
+    safe_limit = stock_length_mm - 50
     total_len = (x_end - x_start) + bob_allowance_mm
-    if total_len <= stock_length_mm:
+    if total_len <= safe_limit:
         return [(x_start, x_end)]
 
-    max_seg = stock_length_mm - bob_allowance_mm
+    max_seg = safe_limit - bob_allowance_mm
     if max_seg <= lap_length_mm + 500:
-        max_seg = max(stock_length_mm - 500, 2000)
+        max_seg = max(safe_limit - 500, 2000)
 
     segments: list[tuple[float, float]] = []
     cur = x_start
@@ -218,10 +220,6 @@ def detail_beam_member(
                 dims = {"A": round_up_25mm(seg_len_a)}
 
             cut_len = compute_cutting_length(shape_code, dims, dia_bot)
-            # Safety guard: ensure cutting length <= stock_length_mm
-            if cut_len > params.stock_length_mm:
-                cut_len = params.stock_length_mm
-                dims["A"] = cut_len if shape_code == "00" else max(500, dims["A"] - (cut_len - params.stock_length_mm))
 
             total_cnt = n_cont * member.quantity
             bars.append(
@@ -258,7 +256,7 @@ def detail_beam_member(
             curt_segs = _split_long_bar(cx_start, cx_end, params.stock_length_mm, l_0_bot)
             for seg_idx, (sx, ex) in enumerate(curt_segs):
                 seg_a = round_up_25mm(ex - sx)
-                cut_len = min(params.stock_length_mm, compute_cutting_length("00", {"A": seg_a}, dia_bot))
+                cut_len = compute_cutting_length("00", {"A": seg_a}, dia_bot)
                 total_cnt = n_curt * member.quantity
                 bars.append(
                     DetailedBar(
@@ -458,7 +456,7 @@ def detail_beam_member(
             else:
                 dims = {"A": round_up_25mm(seg_a)}
                 sc = "00"
-            cut_len = min(params.stock_length_mm, compute_cutting_length(sc, dims, dia_top))
+            cut_len = compute_cutting_length(sc, dims, dia_top)
             total_cnt = n_top * member.quantity
             bars.append(
                 DetailedBar(
@@ -493,31 +491,33 @@ def detail_beam_member(
             # Nominal 300 mm lap with top support bars (compression/hanger zone)
             hx_start = left_top_end - 300.0
             hx_end = right_top_start + 300.0
-            h_len = round_up_25mm(hx_end - hx_start)
-            cut_len = min(params.stock_length_mm, compute_cutting_length("00", {"A": h_len}, hanger_dia))
-            total_cnt = 2 * member.quantity
-            bars.append(
-                DetailedBar(
-                    bar_mark=next_mark(),
-                    member_name=member.member_name,
-                    location=f"Span {spans[idx].span_id} Top Hangers",
-                    role="top_hanger",
-                    type_size=format_type_size(hanger_dia),
-                    diameter_mm=hanger_dia,
-                    shape_code="00",
-                    dimensions_mm={"A": cut_len},
-                    cutting_length_mm=cut_len,
-                    count_per_member=2,
-                    member_quantity=member.quantity,
-                    total_count=total_cnt,
-                    weight_kg=bar_weight_kg(hanger_dia, cut_len, total_cnt),
-                    x_start_mm=round(hx_start, 1),
-                    x_end_mm=round(hx_end, 1),
-                    y_layer=0,
-                    lap_length_mm=300,
-                    span_index=idx,
+            h_segs = _split_long_bar(hx_start, hx_end, params.stock_length_mm, 300)
+            for hsx, hex_ in h_segs:
+                h_len = round_up_25mm(hex_ - hsx)
+                cut_len = compute_cutting_length("00", {"A": h_len}, hanger_dia)
+                total_cnt = 2 * member.quantity
+                bars.append(
+                    DetailedBar(
+                        bar_mark=next_mark(),
+                        member_name=member.member_name,
+                        location=f"Span {spans[idx].span_id} Top Hangers",
+                        role="top_hanger",
+                        type_size=format_type_size(hanger_dia),
+                        diameter_mm=hanger_dia,
+                        shape_code="00",
+                        dimensions_mm={"A": cut_len},
+                        cutting_length_mm=cut_len,
+                        count_per_member=2,
+                        member_quantity=member.quantity,
+                        total_count=total_cnt,
+                        weight_kg=bar_weight_kg(hanger_dia, cut_len, total_cnt),
+                        x_start_mm=round(hsx, 1),
+                        x_end_mm=round(hex_, 1),
+                        y_layer=0,
+                        lap_length_mm=300,
+                        span_index=idx,
+                    )
                 )
-            )
 
     # Assemble MemberGeometry for 2D CAD / SVG rendering
     spans_geom: list[MemberSpanGeom] = []

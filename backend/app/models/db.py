@@ -95,6 +95,19 @@ class RFQ(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 
+class OffcutInventory(Base):
+    __tablename__ = "offcut_inventory"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    site_name: Mapped[str] = mapped_column(String(80), default="Site A", index=True)
+    diameter_mm: Mapped[int] = mapped_column(Integer, index=True)
+    length_mm: Mapped[int] = mapped_column(Integer)
+    quantity: Mapped[int] = mapped_column(Integer, default=1)
+    source_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="AVAILABLE")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
 def init_db() -> None:
     """Create tables and seed default partnered cut-and-bend steel yards."""
     Base.metadata.create_all(bind=engine)
@@ -126,6 +139,16 @@ def init_db() -> None:
                         estimated_lead_days=4,
                         webhook_or_email="sales@horizonsteel.example",
                     ),
+                ]
+            )
+            db.commit()
+        if db.query(OffcutInventory).count() == 0:
+            db.add_all(
+                [
+                    OffcutInventory(id="OFF-001", site_name="Site A", diameter_mm=16, length_mm=3450, quantity=6, status="AVAILABLE"),
+                    OffcutInventory(id="OFF-002", site_name="Site A", diameter_mm=20, length_mm=2800, quantity=4, status="AVAILABLE"),
+                    OffcutInventory(id="OFF-003", site_name="Site A", diameter_mm=12, length_mm=3200, quantity=8, status="AVAILABLE"),
+                    OffcutInventory(id="OFF-004", site_name="Site A", diameter_mm=10, length_mm=2400, quantity=10, status="AVAILABLE"),
                 ]
             )
             db.commit()

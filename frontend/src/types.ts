@@ -30,13 +30,18 @@ export interface DesignParameters {
   stock_length_mm: number;
   preferred_main_diameters: number[];
   link_diameter_mm: number;
+  currency: 'USD' | 'KES' | 'EUR';
   steel_price_per_tonne: number;
+  fabrication_cost_per_tonne: number;
+  vat_rate_pct: number;
 }
 
 export interface OptimizationRequest {
   project_name: string;
   location: string;
   design_code: string;
+  use_offcut_inventory?: boolean;
+  site_name?: string;
   params: DesignParameters;
   members: BeamMemberInput[];
 }
@@ -121,6 +126,22 @@ export interface DiameterSummary {
   naive_waste_pct: number;
 }
 
+export interface OffcutUsage {
+  offcut_id: string;
+  diameter_mm: number;
+  offcut_length_mm: number;
+  cut_length_mm: number;
+  bar_label: string;
+  remaining_mm: number;
+}
+
+export interface ReusableOffcutCandidate {
+  diameter_mm: number;
+  length_mm: number;
+  quantity: number;
+  source_pattern_id: number;
+}
+
 export interface WasteMetrics {
   total_required_weight_kg: number;
   total_optimized_purchased_kg: number;
@@ -131,6 +152,14 @@ export interface WasteMetrics {
   naive_waste_pct: number;
   steel_saved_kg: number;
   cost_saved_usd: number;
+  currency: string;
+  cost_saved: number;
+  material_cost_total: number;
+  fabrication_cost_total: number;
+  vat_amount: number;
+  grand_total_cost: number;
+  offcuts_reused_count: number;
+  offcuts_reused_kg: number;
   total_stock_bars_optimized: number;
   total_stock_bars_naive: number;
   by_diameter: DiameterSummary[];
@@ -177,6 +206,8 @@ export interface OptimizationResponse {
   bars: DetailedBar[];
   stirrup_zones: StirrupZone[];
   cutting_patterns: CuttingPattern[];
+  offcuts_used: OffcutUsage[];
+  reusable_offcuts: ReusableOffcutCandidate[];
   waste_metrics: WasteMetrics;
   eurocode_audit: AuditRecord[];
   summary_passed: boolean;
@@ -211,5 +242,35 @@ export interface RFQResponse {
   tonnage_by_diameter_kg: Record<string, number>;
   routed_suppliers: SupplierQuotePreview[];
   status: string;
+  created_at: string;
+}
+
+
+export interface OffcutItemOut {
+  id: string;
+  site_name: string;
+  diameter_mm: number;
+  length_mm: number;
+  quantity: number;
+  source_run_id: string | null;
+  status: string;
+  created_at: string;
+}
+
+export interface ProjectRunSummary {
+  run_id: string;
+  project_name: string;
+  location: string;
+  design_code: string;
+  stock_length_mm: number;
+  currency: string;
+  required_tonnes: number;
+  purchased_tonnes: number;
+  naive_waste_pct: number;
+  optimized_waste_pct: number;
+  steel_saved_kg: number;
+  cost_saved: number;
+  grand_total_cost: number;
+  total_stock_bars_optimized: number;
   created_at: string;
 }

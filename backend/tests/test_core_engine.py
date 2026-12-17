@@ -212,7 +212,10 @@ def test_continuous_beam_detailing_and_milp_savings() -> None:
     for b in all_bars:
         assert 100 <= b.cutting_length_mm <= 12000
 
-    patterns, metrics = optimize_cutting_stock(all_bars, params.stock_length_mm, params.steel_price_per_tonne)
+    patterns, metrics, offcuts_used, reusable = optimize_cutting_stock(
+        all_bars, params.stock_length_mm, params.steel_price_per_tonne
+    )
+    assert offcuts_used == []
 
     # Verify every bar demand is fully covered by the MILP solution
     supplied: dict[tuple[int, int], int] = {}
@@ -254,4 +257,36 @@ def test_oversized_bar_is_rejected() -> None:
     )
     with pytest.raises(ValueError):
         optimize_cutting_stock([bar], 12000)
+
+
+def test_offcut_reuse_and_kes_costing() -> None:
+    """Verify site offcut reuse lowers fresh stock bars bought and computes KES + VAT correctly."""
+    from app.models.schemas import DetailedBar
+
+    bars = [
+        DetailedBar(
+            bar_mark="01", member_name="B1", location="Top", role="top_support", type_size="H16",
+            diameter_mm=16, shape_code="00", dimensions_mm={"A": 2500}, cutting_length_mm=2500,
+            count_per_member=4, member_quantity=1, total_count=4, weight_kg=15.8,
+            x_start_mm=0, x_end_mm=2500, span_index=0,
+        )
+    ]
+    # Without offcuts: 4 x 2500 = 10000mm -> 1 fresh 12m bar
+    _, m_fresh, used0, _ = optimize_cutting_stock(
+        bars, 12000, steel_price_per_tonne=135000.0, currency="KES", fabrication_cost_per_tonne=12000.0, vat_rate_pct=16.0
+    )
+    assert m_fresh.total_stock_bars_optimized == 1
+    assert len(used0) == 0
+    assert m_fresh.currency == "KES"
+    assert m_fresh.vat_amount > 0
+    assert m_fresh.grand_total_cost > m_fresh.material_cost_total
+
+    # With 4 site offcuts of 2600mm -> 0 fresh bars needed!
+    offcuts = [{"id": "OFF-1", "diameter_mm": 16, "length_mm": 2600, "quantity": 4}]
+    _, m_reused, used1, _ = optimize_cutting_stock(
+        bars, 12000, steel_price_per_tonne=135000.0, currency="KES", available_offcuts=offcuts
+    )
+    assert m_reused.total_stock_bars_optimized == 0
+    assert m_reused.offcuts_reused_count == 4
+    assert len(used1) == 4
 

@@ -10,13 +10,16 @@ from sqlalchemy.orm import Session
 
 from app.core.detailing import detail_beam_member
 from app.core.optimizer import optimize_cutting_stock
-from app.models.db import BeamRun, OptimizationRun, Project, RFQ, Supplier
+from app.models.db import BeamRun, OffcutInventory, OptimizationRun, Project, RFQ, Supplier
 from app.models.schemas import (
     AuditRecord,
     DetailedBar,
     MemberGeometry,
+    OffcutCreateRequest,
+    OffcutItemOut,
     OptimizationRequest,
     OptimizationResponse,
+    ProjectRunSummary,
     RFQCreateRequest,
     RFQResponse,
     StirrupZone,
@@ -38,10 +41,29 @@ def run_optimization(req: OptimizationRequest, db: Session) -> OptimizationRespo
         all_bars.extend(bars)
         all_zones.extend(zones)
 
-    patterns, metrics = optimize_cutting_stock(
+    available_offcuts: list[dict] | None = None
+    if req.use_offcut_inventory:
+        q = db.query(OffcutInventory).filter(OffcutInventory.status == "AVAILABLE")
+        if req.site_name and req.site_name != "ALL":
+            q = q.filter(OffcutInventory.site_name == req.site_name)
+        available_offcuts = [
+            {
+                "id": o.id,
+                "diameter_mm": o.diameter_mm,
+                "length_mm": o.length_mm,
+                "quantity": o.quantity,
+            }
+            for o in q.all()
+        ]
+
+    patterns, metrics, offcuts_used, reusable_offcuts = optimize_cutting_stock(
         all_bars,
         stock_length_mm=req.params.stock_length_mm,
         steel_price_per_tonne=req.params.steel_price_per_tonne,
+        currency=req.params.currency,
+        fabrication_cost_per_tonne=req.params.fabrication_cost_per_tonne,
+        vat_rate_pct=req.params.vat_rate_pct,
+        available_offcuts=available_offcuts,
     )
 
     summary_passed = all(rec.status != "FAIL" for rec in audit)
@@ -56,6 +78,8 @@ def run_optimization(req: OptimizationRequest, db: Session) -> OptimizationRespo
         bars=all_bars,
         stirrup_zones=all_zones,
         cutting_patterns=patterns,
+        offcuts_used=offcuts_used,
+        reusable_offcuts=reusable_offcuts,
         waste_metrics=metrics,
         eurocode_audit=audit,
         summary_passed=summary_passed,
@@ -155,3 +179,139 @@ def create_rfq(payload: RFQCreateRequest, db: Session) -> RFQResponse | None:
         status="ROUTED",
         created_at=datetime.now(timezone.utc).isoformat(),
     )
+
+
+def load_run_input(run_id: str, db: Session) -> OptimizationRequest | None:
+    """Load the original OptimizationRequest for a saved run_id."""
+    opt_row = db.query(OptimizationRun).filter(OptimizationRun.id == run_id).first()
+    if not opt_row:
+        return None
+    beam_row = db.query(BeamRun).filter(BeamRun.id == opt_row.beam_run_id).first()
+    if not beam_row:
+        return None
+    return OptimizationRequest.model_validate_json(beam_row.input_payload_json)
+
+
+def list_project_runs(db: Session, limit: int = 40) -> list[ProjectRunSummary]:
+    """List recent saved optimization runs for the Projects Dashboard & Revision Comparison."""
+    rows = (
+        db.query(OptimizationRun, BeamRun, Project)
+        .join(BeamRun, OptimizationRun.beam_run_id == BeamRun.id)
+        .join(Project, BeamRun.project_id == Project.id)
+        .order_by(OptimizationRun.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+    summaries: list[ProjectRunSummary] = []
+    for opt_row, _beam_row, proj in rows:
+        try:
+            res = OptimizationResponse.model_validate_json(opt_row.result_payload_json)
+            wm = res.waste_metrics
+            summaries.append(
+                ProjectRunSummary(
+                    run_id=opt_row.id,
+                    project_name=proj.name,
+                    location=proj.location,
+                    design_code=proj.design_code,
+                    stock_length_mm=proj.stock_length_mm,
+                    currency=wm.currency,
+                    required_tonnes=round(wm.total_required_weight_kg / 1000.0, 2),
+                    purchased_tonnes=round(wm.total_optimized_purchased_kg / 1000.0, 2),
+                    naive_waste_pct=wm.naive_waste_pct,
+                    optimized_waste_pct=wm.optimized_waste_pct,
+                    steel_saved_kg=wm.steel_saved_kg,
+                    cost_saved=wm.cost_saved,
+                    grand_total_cost=wm.grand_total_cost,
+                    total_stock_bars_optimized=wm.total_stock_bars_optimized,
+                    created_at=opt_row.created_at.isoformat(),
+                )
+            )
+        except Exception:
+            continue
+    return summaries
+
+
+def list_offcuts(db: Session) -> list[OffcutItemOut]:
+    rows = db.query(OffcutInventory).order_by(OffcutInventory.created_at.desc()).all()
+    return [
+        OffcutItemOut(
+            id=r.id,
+            site_name=r.site_name,
+            diameter_mm=r.diameter_mm,
+            length_mm=r.length_mm,
+            quantity=r.quantity,
+            source_run_id=r.source_run_id,
+            status=r.status,
+            created_at=r.created_at.isoformat(),
+        )
+        for r in rows
+    ]
+
+
+def add_offcut(payload: OffcutCreateRequest, db: Session) -> OffcutItemOut:
+    oid = f"OFF-{str(uuid.uuid4())[:6].upper()}"
+    row = OffcutInventory(
+        id=oid,
+        site_name=payload.site_name,
+        diameter_mm=payload.diameter_mm,
+        length_mm=payload.length_mm,
+        quantity=payload.quantity,
+        status="AVAILABLE",
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return OffcutItemOut(
+        id=row.id,
+        site_name=row.site_name,
+        diameter_mm=row.diameter_mm,
+        length_mm=row.length_mm,
+        quantity=row.quantity,
+        source_run_id=row.source_run_id,
+        status=row.status,
+        created_at=row.created_at.isoformat(),
+    )
+
+
+def harvest_offcuts_from_run(run_id: str, site_name: str, db: Session) -> list[OffcutItemOut]:
+    """Save reusable offcuts (>= 1000 mm) from a completed run into site offcut inventory."""
+    res = load_optimization_run(run_id, db)
+    if not res:
+        return []
+    created: list[OffcutItemOut] = []
+    for cand in res.reusable_offcuts:
+        oid = f"OFF-{str(uuid.uuid4())[:6].upper()}"
+        row = OffcutInventory(
+            id=oid,
+            site_name=site_name,
+            diameter_mm=cand.diameter_mm,
+            length_mm=cand.length_mm,
+            quantity=cand.quantity,
+            source_run_id=run_id,
+            status="AVAILABLE",
+        )
+        db.add(row)
+        db.flush()
+        created.append(
+            OffcutItemOut(
+                id=row.id,
+                site_name=row.site_name,
+                diameter_mm=row.diameter_mm,
+                length_mm=row.length_mm,
+                quantity=row.quantity,
+                source_run_id=row.source_run_id,
+                status=row.status,
+                created_at=row.created_at.isoformat(),
+            )
+        )
+    db.commit()
+    return created
+
+
+def delete_offcut(offcut_id: str, db: Session) -> bool:
+    row = db.query(OffcutInventory).filter(OffcutInventory.id == offcut_id).first()
+    if not row:
+        return False
+    db.delete(row)
+    db.commit()
+    return True

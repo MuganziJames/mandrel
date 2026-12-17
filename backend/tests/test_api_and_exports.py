@@ -71,3 +71,18 @@ def test_full_api_optimize_export_and_rfq_flow() -> None:
         assert rfq_data["total_tonnage_tonnes"] > 0
         assert len(rfq_data["routed_suppliers"]) >= 2
         assert all(s["supports_bvbs"] for s in rfq_data["routed_suppliers"])
+
+        # 9. Projects Dashboard & Offcut Inventory APIs
+        projects = client.get("/api/v1/projects").json()
+        assert any(p["run_id"] == run_id for p in projects)
+
+        offcuts_before = client.get("/api/v1/offcuts").json()
+        assert len(offcuts_before) >= 1
+
+        added = client.post(
+            "/api/v1/offcuts",
+            json={"site_name": "Site A", "diameter_mm": 16, "length_mm": 3200, "quantity": 3},
+        )
+        assert added.status_code == 200
+        oid = added.json()["id"]
+        assert client.delete(f"/api/v1/offcuts/{oid}").status_code == 200

@@ -47,7 +47,10 @@ class DesignParameters(BaseModel):
         description="Allowed main bar diameters (mm)",
     )
     link_diameter_mm: int = Field(10, ge=8, le=16, description="Shear link diameter (mm)")
-    steel_price_per_tonne: float = Field(950.0, ge=100.0, le=5000.0, description="Reference rebar price (USD/tonne)")
+    currency: Literal["USD", "KES", "EUR"] = Field("USD", description="Display and costing currency")
+    steel_price_per_tonne: float = Field(950.0, ge=50.0, le=500000.0, description="Reference rebar price per tonne in selected currency")
+    fabrication_cost_per_tonne: float = Field(0.0, ge=0.0, le=200000.0, description="Optional cut-and-bend charge per tonne")
+    vat_rate_pct: float = Field(0.0, ge=0.0, le=30.0, description="Optional VAT percentage (e.g. 16% in Kenya)")
 
     @model_validator(mode="after")
     def validate_diameters(self) -> "DesignParameters":
@@ -62,6 +65,8 @@ class OptimizationRequest(BaseModel):
     project_name: str = Field("Continuous Floor Beams", min_length=1, max_length=120)
     location: str = Field("Nairobi / Regional", max_length=120)
     design_code: str = Field("EN 1992-1-1:2004", max_length=64)
+    use_offcut_inventory: bool = Field(False, description="Match available site offcuts before purchasing new stock bars")
+    site_name: str = Field("Site A", max_length=80, description="Site filter for offcut inventory matching")
     params: DesignParameters = Field(default_factory=DesignParameters)
     members: list[BeamMemberInput] = Field(..., min_length=1, max_length=50)
 
@@ -138,6 +143,22 @@ class DiameterSummary(BaseModel):
     naive_waste_pct: float
 
 
+class OffcutUsage(BaseModel):
+    offcut_id: str
+    diameter_mm: int
+    offcut_length_mm: int
+    cut_length_mm: int
+    bar_label: str
+    remaining_mm: int
+
+
+class ReusableOffcutCandidate(BaseModel):
+    diameter_mm: int
+    length_mm: int
+    quantity: int
+    source_pattern_id: int
+
+
 class WasteMetrics(BaseModel):
     total_required_weight_kg: float
     total_optimized_purchased_kg: float
@@ -148,6 +169,14 @@ class WasteMetrics(BaseModel):
     naive_waste_pct: float
     steel_saved_kg: float
     cost_saved_usd: float
+    currency: str = "USD"
+    cost_saved: float = 0.0
+    material_cost_total: float = 0.0
+    fabrication_cost_total: float = 0.0
+    vat_amount: float = 0.0
+    grand_total_cost: float = 0.0
+    offcuts_reused_count: int = 0
+    offcuts_reused_kg: float = 0.0
     total_stock_bars_optimized: int
     total_stock_bars_naive: int
     by_diameter: list[DiameterSummary]
@@ -194,6 +223,8 @@ class OptimizationResponse(BaseModel):
     bars: list[DetailedBar]
     stirrup_zones: list[StirrupZone]
     cutting_patterns: list[CuttingPattern]
+    offcuts_used: list[OffcutUsage] = Field(default_factory=list)
+    reusable_offcuts: list[ReusableOffcutCandidate] = Field(default_factory=list)
     waste_metrics: WasteMetrics
     eurocode_audit: list[AuditRecord]
     summary_passed: bool
@@ -228,4 +259,40 @@ class RFQResponse(BaseModel):
     tonnage_by_diameter_kg: dict[str, float]
     routed_suppliers: list[SupplierQuotePreview]
     status: str
+    created_at: str
+
+
+class OffcutCreateRequest(BaseModel):
+    site_name: str = Field("Site A", min_length=1, max_length=80)
+    diameter_mm: int = Field(..., ge=8, le=32)
+    length_mm: int = Field(..., ge=500, le=12000)
+    quantity: int = Field(1, ge=1, le=1000)
+
+
+class OffcutItemOut(BaseModel):
+    id: str
+    site_name: str
+    diameter_mm: int
+    length_mm: int
+    quantity: int
+    source_run_id: str | None = None
+    status: str
+    created_at: str
+
+
+class ProjectRunSummary(BaseModel):
+    run_id: str
+    project_name: str
+    location: str
+    design_code: str
+    stock_length_mm: int
+    currency: str
+    required_tonnes: float
+    purchased_tonnes: float
+    naive_waste_pct: float
+    optimized_waste_pct: float
+    steel_saved_kg: float
+    cost_saved: float
+    grand_total_cost: float
+    total_stock_bars_optimized: int
     created_at: str

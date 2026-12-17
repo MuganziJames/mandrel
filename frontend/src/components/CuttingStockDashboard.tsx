@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { TrendingDown, Scissors, DollarSign, PackageCheck } from 'lucide-react';
+import { formatMoney } from '../api';
 import type { OptimizationResponse } from '../types';
 
 interface Props {
@@ -84,17 +85,23 @@ export const CuttingStockDashboard: React.FC<Props> = ({ result }) => {
 
         <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-sm">
           <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>Estimated Material Savings</span>
+            <span>Estimated Material Savings ({wm.currency})</span>
             <DollarSign className="w-4 h-4 text-amber-600" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-mono font-bold text-amber-600">
-              ${wm.cost_saved_usd.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+              {formatMoney(wm.cost_saved ?? wm.cost_saved_usd, wm.currency)}
             </span>
           </div>
-          <div className="mt-1 text-[11px] text-slate-400">
-            Purchased: {(wm.total_optimized_purchased_kg / 1000).toFixed(2)} tonnes total
+          <div className="mt-1 text-[11px] text-slate-500 font-mono">
+            Total Order: <strong>{formatMoney(wm.grand_total_cost, wm.currency)}</strong>
+            {wm.vat_amount > 0 ? ` (incl. VAT)` : ''}
           </div>
+          {wm.offcuts_reused_count > 0 && (
+            <div className="mt-1 text-[11px] text-emerald-700 font-semibold">
+              + {wm.offcuts_reused_count} site offcuts reused ({wm.offcuts_reused_kg.toFixed(0)} kg)
+            </div>
+          )}
         </div>
       </div>
 

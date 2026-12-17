@@ -24,7 +24,7 @@ const PARAM_RULES: Record<string, { label: string; min: number; max: number }> =
   fyk_mpa: { label: 'f_yk', min: 400, max: 600 },
   cover_mm: { label: 'Cover', min: 15, max: 75 },
   stock_length_mm: { label: 'Stock length', min: 6000, max: 18000 },
-  steel_price_per_tonne: { label: 'Steel price', min: 100, max: 5000 },
+  steel_price_per_tonne: { label: 'Steel price', min: 50, max: 500000 },
 };
 
 function check(

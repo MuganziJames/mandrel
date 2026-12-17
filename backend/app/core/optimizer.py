@@ -18,6 +18,8 @@ from app.models.schemas import (
     CuttingPattern,
     DetailedBar,
     DiameterSummary,
+    OffcutUsage,
+    ReusableOffcutCandidate,
     WasteMetrics,
 )
 
@@ -188,13 +190,35 @@ def optimize_cutting_stock(
     bars: list[DetailedBar],
     stock_length_mm: int,
     steel_price_per_tonne: float = 950.0,
-) -> tuple[list[CuttingPattern], WasteMetrics]:
-    """Run whole-floor 1D cutting-stock optimization across all detailed bars grouped by diameter."""
+    currency: str = "USD",
+    fabrication_cost_per_tonne: float = 0.0,
+    vat_rate_pct: float = 0.0,
+    available_offcuts: list[dict] | None = None,
+) -> tuple[list[CuttingPattern], WasteMetrics, list[OffcutUsage], list[ReusableOffcutCandidate]]:
+    """Run whole-floor 1D cutting-stock optimization across all detailed bars grouped by diameter.
+
+    When `available_offcuts` is provided, best-fit site offcuts are matched before buying new stock bars.
+    Any residual offcut >= 1000 mm is returned as a `ReusableOffcutCandidate` for the next floor.
+    """
     by_dia: dict[int, list[DetailedBar]] = defaultdict(list)
     for bar in bars:
         by_dia[bar.diameter_mm].append(bar)
 
+    # Expand available offcuts by diameter into mutable individual piece records for best-fit matching
+    offcut_pool: dict[int, list[dict]] = defaultdict(list)
+    if available_offcuts:
+        for item in available_offcuts:
+            qty = int(item.get("quantity", 1))
+            for _ in range(qty):
+                offcut_pool[int(item["diameter_mm"])].append(
+                    {"id": str(item["id"]), "length_mm": int(item["length_mm"])}
+                )
+        for d in offcut_pool:
+            offcut_pool[d].sort(key=lambda x: x["length_mm"])
+
     all_patterns: list[CuttingPattern] = []
+    offcuts_used: list[OffcutUsage] = []
+    reusable_offcuts: list[ReusableOffcutCandidate] = []
     dia_summaries: list[DiameterSummary] = []
     pattern_counter = 1
 
@@ -203,6 +227,7 @@ def optimize_cutting_stock(
     total_naive_kg = 0.0
     total_opt_bars = 0
     total_naive_bars = 0
+    total_reused_kg = 0.0
 
     for dia in sorted(by_dia.keys()):
         dia_bars = by_dia[dia]
@@ -233,60 +258,103 @@ def optimize_cutting_stock(
             fits = max(1, stock_length_mm // clen)
             naive_stocks += int(math.ceil(b.total_count / fits))
 
-        # Sort lengths descending for DFS efficiency
-        sorted_lengths = sorted(length_demand.keys(), reverse=True)
+        # Step 1: Best-fit match available site offcuts (longest required pieces first)
+        pool = offcut_pool.get(dia, [])
+        if pool:
+            for clen in sorted(length_demand.keys(), reverse=True):
+                while length_demand[clen] > 0:
+                    # Find smallest offcut >= clen
+                    match_idx = next((i for i, o in enumerate(pool) if o["length_mm"] >= clen), None)
+                    if match_idx is None:
+                        break
+                    piece = pool.pop(match_idx)
+                    rem = piece["length_mm"] - clen
+                    lbl = "/".join(length_labels[clen][:2])
+                    offcuts_used.append(
+                        OffcutUsage(
+                            offcut_id=piece["id"],
+                            diameter_mm=dia,
+                            offcut_length_mm=piece["length_mm"],
+                            cut_length_mm=clen,
+                            bar_label=lbl,
+                            remaining_mm=rem,
+                        )
+                    )
+                    total_reused_kg += unit_wt * (clen / 1000.0)
+                    length_demand[clen] -= 1
+                    # If leftover from offcut is still useful (>= 500 mm), put remainder back in pool
+                    if rem >= 500:
+                        pool.append({"id": piece["id"], "length_mm": rem})
+                        pool.sort(key=lambda x: x["length_mm"])
+
+        # Step 2: Solve MILP for remaining demand needing fresh stock bars
+        sorted_lengths = [l for l in sorted(length_demand.keys(), reverse=True) if length_demand[l] > 0]
         demands = [length_demand[l] for l in sorted_lengths]
 
-        solved = _trim_excess(_solve_diameter_milp(sorted_lengths, demands, stock_length_mm), demands)
-        # Never return a plan worse than simple per-length cutting (e.g. solver time limit hit)
-        baseline = _single_length_plan(sorted_lengths, demands, stock_length_mm)
-        if sum(r for _, r in baseline) < sum(r for _, r in solved):
-            solved = baseline
-
-        remaining_demand = dict(length_demand)
         opt_stocks = 0
+        if sorted_lengths:
+            solved = _trim_excess(_solve_diameter_milp(sorted_lengths, demands, stock_length_mm), demands)
+            # Never return a plan worse than simple per-length cutting (e.g. solver time limit hit)
+            baseline = _single_length_plan(sorted_lengths, demands, stock_length_mm)
+            if sum(r for _, r in baseline) < sum(r for _, r in solved):
+                solved = baseline
 
-        for pat_counts, reps in solved:
-            opt_stocks += reps
-            cuts_mm: list[int] = []
-            cut_labels: list[str] = []
-            for idx, cnt in enumerate(pat_counts):
-                l_mm = sorted_lengths[idx]
-                lbl = "/".join(length_labels[l_mm][:2])
-                if len(length_labels[l_mm]) > 2:
-                    lbl += "+"
-                for _ in range(cnt):
-                    cuts_mm.append(l_mm)
-                    cut_labels.append(lbl)
-                remaining_demand[l_mm] -= cnt * reps
+            remaining_demand = {l: length_demand[l] for l in sorted_lengths}
 
-            used_mm = sum(cuts_mm)
-            waste_mm = max(0, stock_length_mm - used_mm)
-            waste_pct = round((waste_mm / float(stock_length_mm)) * 100.0, 2)
+            for pat_counts, reps in solved:
+                opt_stocks += reps
+                cuts_mm: list[int] = []
+                cut_labels: list[str] = []
+                for idx, cnt in enumerate(pat_counts):
+                    l_mm = sorted_lengths[idx]
+                    lbl = "/".join(length_labels[l_mm][:2])
+                    if len(length_labels[l_mm]) > 2:
+                        lbl += "+"
+                    for _ in range(cnt):
+                        cuts_mm.append(l_mm)
+                        cut_labels.append(lbl)
+                    remaining_demand[l_mm] -= cnt * reps
 
-            all_patterns.append(
-                CuttingPattern(
-                    pattern_id=pattern_counter,
-                    diameter_mm=dia,
-                    stock_length_mm=stock_length_mm,
-                    cuts_mm=cuts_mm,
-                    cut_labels=cut_labels,
-                    repeat_count=reps,
-                    used_mm=used_mm,
-                    waste_mm=waste_mm,
-                    waste_pct=waste_pct,
+                used_mm = sum(cuts_mm)
+                waste_mm = max(0, stock_length_mm - used_mm)
+                waste_pct = round((waste_mm / float(stock_length_mm)) * 100.0, 2)
+
+                all_patterns.append(
+                    CuttingPattern(
+                        pattern_id=pattern_counter,
+                        diameter_mm=dia,
+                        stock_length_mm=stock_length_mm,
+                        cuts_mm=cuts_mm,
+                        cut_labels=cut_labels,
+                        repeat_count=reps,
+                        used_mm=used_mm,
+                        waste_mm=waste_mm,
+                        waste_pct=waste_pct,
+                    )
                 )
-            )
-            pattern_counter += 1
+                if waste_mm >= 1000:
+                    reusable_offcuts.append(
+                        ReusableOffcutCandidate(
+                            diameter_mm=dia,
+                            length_mm=waste_mm,
+                            quantity=reps,
+                            source_pattern_id=pattern_counter,
+                        )
+                    )
+                pattern_counter += 1
 
-        # Plans must supply exactly what was demanded: no phantom pieces
-        assert all(v == 0 for v in remaining_demand.values()), "cutting plan does not match demand"
+            # Plans must supply exactly what was demanded: no phantom pieces
+            assert all(v == 0 for v in remaining_demand.values()), "cutting plan does not match demand"
 
         req_wt = unit_wt * (total_req_len_mm / 1000.0)
         opt_wt = opt_stocks * stock_bar_wt
         naive_wt = naive_stocks * stock_bar_wt
 
-        opt_waste_pct = ((opt_wt - req_wt) / opt_wt * 100.0) if opt_wt > 0 else 0.0
+        opt_waste_pct = ((opt_wt - max(0.0, req_wt - total_reused_kg)) / opt_wt * 100.0) if opt_wt > 0 else 0.0
+        # Compute clean per-diameter waste strictly against fresh stock bought
+        fresh_used_mm = sum(p.used_mm * p.repeat_count for p in all_patterns if p.diameter_mm == dia)
+        fresh_bought_mm = opt_stocks * stock_length_mm
+        opt_waste_pct = ((fresh_bought_mm - fresh_used_mm) / fresh_bought_mm * 100.0) if fresh_bought_mm > 0 else 0.0
         naive_waste_pct = ((naive_wt - req_wt) / naive_wt * 100.0) if naive_wt > 0 else 0.0
 
         dia_summaries.append(
@@ -309,12 +377,27 @@ def optimize_cutting_stock(
         total_opt_bars += opt_stocks
         total_naive_bars += naive_stocks
 
-    opt_waste_kg = max(0.0, total_opt_kg - total_req_kg)
+    # Waste across newly bought stock bars
+    total_fresh_used_kg = sum(
+        unit_weight_kg_per_m(p.diameter_mm) * (p.used_mm * p.repeat_count / 1000.0) for p in all_patterns
+    )
+    opt_waste_kg = max(0.0, total_opt_kg - total_fresh_used_kg)
     naive_waste_kg = max(0.0, total_naive_kg - total_req_kg)
     opt_waste_pct = (opt_waste_kg / total_opt_kg * 100.0) if total_opt_kg > 0 else 0.0
     naive_waste_pct = (naive_waste_kg / total_naive_kg * 100.0) if total_naive_kg > 0 else 0.0
     steel_saved_kg = max(0.0, total_naive_kg - total_opt_kg)
-    cost_saved_usd = (steel_saved_kg / 1000.0) * steel_price_per_tonne
+
+    purchased_tonnes = total_opt_kg / 1000.0
+    material_cost = purchased_tonnes * steel_price_per_tonne
+    fabrication_cost = purchased_tonnes * fabrication_cost_per_tonne
+    subtotal = material_cost + fabrication_cost
+    vat_amount = subtotal * (vat_rate_pct / 100.0)
+    grand_total = subtotal + vat_amount
+    cost_saved = (steel_saved_kg / 1000.0) * (steel_price_per_tonne + fabrication_cost_per_tonne) * (1.0 + vat_rate_pct / 100.0)
+
+    # Approximate USD equivalent for backwards-compatible field
+    usd_div = 129.0 if currency == "KES" else (0.92 if currency == "EUR" else 1.0)
+    cost_saved_usd = cost_saved / usd_div
 
     metrics = WasteMetrics(
         total_required_weight_kg=round(total_req_kg, 1),
@@ -326,8 +409,16 @@ def optimize_cutting_stock(
         naive_waste_pct=round(naive_waste_pct, 2),
         steel_saved_kg=round(steel_saved_kg, 1),
         cost_saved_usd=round(cost_saved_usd, 2),
+        currency=currency,
+        cost_saved=round(cost_saved, 2),
+        material_cost_total=round(material_cost, 2),
+        fabrication_cost_total=round(fabrication_cost, 2),
+        vat_amount=round(vat_amount, 2),
+        grand_total_cost=round(grand_total, 2),
+        offcuts_reused_count=len(offcuts_used),
+        offcuts_reused_kg=round(total_reused_kg, 1),
         total_stock_bars_optimized=total_opt_bars,
         total_stock_bars_naive=total_naive_bars,
         by_diameter=dia_summaries,
     )
-    return all_patterns, metrics
+    return all_patterns, metrics, offcuts_used, reusable_offcuts

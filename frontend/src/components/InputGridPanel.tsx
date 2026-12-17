@@ -25,6 +25,20 @@ export const InputGridPanel: React.FC<Props> = ({ request, onChange, activeMembe
   const updateParams = (patch: Partial<OptimizationRequest['params']>) =>
     onChange({ ...request, params: { ...request.params, ...patch } });
 
+  const switchCurrency = (nextCurr: 'KES' | 'USD' | 'EUR') => {
+    const curCurr = request.params.currency || 'USD';
+    if (curCurr === nextCurr) return;
+    const toUsd = curCurr === 'KES' ? 1 / 129 : curCurr === 'EUR' ? 1 / 0.92 : 1;
+    const fromUsd = nextCurr === 'KES' ? 129 : nextCurr === 'EUR' ? 0.92 : 1;
+    const usdPrice = (request.params.steel_price_per_tonne || 950) * toUsd;
+    const nextPrice = nextCurr === 'KES' ? Math.round((usdPrice * fromUsd) / 1000) * 1000 : Math.round(usdPrice * fromUsd);
+    updateParams({
+      currency: nextCurr,
+      steel_price_per_tonne: nextPrice,
+      vat_rate_pct: nextCurr === 'KES' ? 16 : request.params.vat_rate_pct ?? 0,
+    });
+  };
+
   const toggleMainDia = (dia: number) => {
     const cur = request.params.preferred_main_diameters;
     const next = cur.includes(dia) ? cur.filter((d) => d !== dia) : [...cur, dia].sort((a, b) => a - b);
@@ -188,8 +202,24 @@ export const InputGridPanel: React.FC<Props> = ({ request, onChange, activeMembe
             </select>
           </div>
           <div>
-            <label className={lbl}>Steel ($/t)</label>
+            <label className={lbl}>Currency</label>
+            <select
+              value={request.params.currency || 'USD'}
+              onChange={(e) => switchCurrency(e.target.value as 'KES' | 'USD' | 'EUR')}
+              className="w-full mt-0.5 px-2 py-1 text-xs font-mono bg-white border border-slate-300 rounded font-semibold"
+            >
+              <option value="KES">KES (KSh)</option>
+              <option value="USD">USD ($)</option>
+              <option value="EUR">EUR (€)</option>
+            </select>
+          </div>
+          <div>
+            <label className={lbl}>Steel ({request.params.currency || 'USD'}/t)</label>
             <NumField value={request.params.steel_price_per_tonne} error={bad.has('p.steel_price_per_tonne')} onValue={(n) => updateParams({ steel_price_per_tonne: n })} />
+          </div>
+          <div>
+            <label className={lbl}>VAT (%)</label>
+            <NumField value={request.params.vat_rate_pct ?? 0} onValue={(n) => updateParams({ vat_rate_pct: Number.isFinite(n) ? n : 0 })} />
           </div>
         </div>
 

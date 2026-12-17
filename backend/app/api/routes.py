@@ -11,12 +11,25 @@ from app.generators.pdf_builder import build_bbs_excel, build_bbs_pdf, build_cal
 from app.models.db import Supplier, get_db
 from app.presets import PRESETS
 from app.models.schemas import (
+    OffcutCreateRequest,
+    OffcutItemOut,
     OptimizationRequest,
     OptimizationResponse,
+    ProjectRunSummary,
     RFQCreateRequest,
     RFQResponse,
 )
-from app.services.engine_service import create_rfq, load_optimization_run, run_optimization
+from app.services.engine_service import (
+    add_offcut,
+    create_rfq,
+    delete_offcut,
+    harvest_offcuts_from_run,
+    list_offcuts,
+    list_project_runs,
+    load_optimization_run,
+    load_run_input,
+    run_optimization,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["mandrel"])
 
@@ -45,6 +58,42 @@ def get_run(run_id: str, db: Session = Depends(get_db)) -> OptimizationResponse:
     if not res:
         raise HTTPException(status_code=404, detail="Optimization run not found")
     return res
+
+
+@router.get("/runs/{run_id}/input", response_model=OptimizationRequest)
+def get_run_input(run_id: str, db: Session = Depends(get_db)) -> OptimizationRequest:
+    req = load_run_input(run_id, db)
+    if not req:
+        raise HTTPException(status_code=404, detail="Optimization run input not found")
+    return req
+
+
+@router.get("/projects", response_model=list[ProjectRunSummary])
+def get_projects(db: Session = Depends(get_db)) -> list[ProjectRunSummary]:
+    return list_project_runs(db)
+
+
+@router.get("/offcuts", response_model=list[OffcutItemOut])
+def get_offcuts(db: Session = Depends(get_db)) -> list[OffcutItemOut]:
+    return list_offcuts(db)
+
+
+@router.post("/offcuts", response_model=OffcutItemOut)
+def create_offcut(payload: OffcutCreateRequest, db: Session = Depends(get_db)) -> OffcutItemOut:
+    return add_offcut(payload, db)
+
+
+@router.post("/offcuts/from-run/{run_id}", response_model=list[OffcutItemOut])
+def save_run_offcuts(run_id: str, site_name: str = "Site A", db: Session = Depends(get_db)) -> list[OffcutItemOut]:
+    return harvest_offcuts_from_run(run_id, site_name, db)
+
+
+@router.delete("/offcuts/{offcut_id}")
+def remove_offcut(offcut_id: str, db: Session = Depends(get_db)) -> dict[str, bool]:
+    ok = delete_offcut(offcut_id, db)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Offcut not found")
+    return {"deleted": True}
 
 
 @router.get("/export/{run_id}/dxf")
