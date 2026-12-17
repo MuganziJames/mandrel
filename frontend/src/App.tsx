@@ -285,7 +285,7 @@ export default function App() {
           <div className="flex items-start gap-3 p-3">
             <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
             <div className="flex-1 min-w-0">
-              <div className="text-sm font-bold text-rose-900">The optimizer rejected these inputs</div>
+              <div className="text-sm font-bold text-rose-900">{request ? 'Optimization failed' : 'Could not load the workspace'}</div>
               <ul className="mt-1 space-y-0.5 text-xs text-rose-800 list-disc pl-4">
                 {apiErrors.map((e, i) => (
                   <li key={i}>{e}</li>
@@ -423,7 +423,12 @@ export default function App() {
               </div>
             ) : !result || !viewResult ? (
               <div className="h-full flex items-center justify-center text-sm text-slate-500 gap-2">
-                {issues.length > 0 ? 'Fix the highlighted inputs to see results.' : (<><Loader2 className="w-4 h-4 animate-spin" /> Running Eurocode 2 & HiGHS MILP solver...</>)}
+                {!request && apiErrors.length > 0 ? (
+                  <button className="rounded bg-slate-900 px-4 py-2 text-white" onClick={() => window.location.reload()}>
+                    Retry connection
+                  </button>
+                ) : apiErrors.length > 0 ? 'No results available. Retry optimization.' :
+                  issues.length > 0 ? 'Fix the highlighted inputs to see results.' : (<><Loader2 className="w-4 h-4 animate-spin" /> Running Eurocode 2 & HiGHS MILP solver...</>)}
               </div>
             ) : (
               <>

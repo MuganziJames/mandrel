@@ -8,10 +8,30 @@ import type {
   RFQResponse,
 } from './types';
 
-const API_ORIGIN =
-  (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, '') ||
-  (import.meta.env.PROD ? 'https://mandrel-production.up.railway.app' : '');
-const API_BASE = `${API_ORIGIN}/api/v1`;
+// A bare hostname becomes a relative browser path and hits the SPA fallback.
+// Use the Netlify/Vite proxy unless an explicit HTTP(S) origin is provided.
+function apiBase(configured = '') {
+  const address = configured.trim();
+  if (/^https?:\/\//i.test(address)) {
+    try {
+      const url = new URL(address);
+      if (!url.username && !url.password) return url.origin + '/api/v1';
+    } catch {
+      // Invalid overrides fall back to the same-origin proxy.
+    }
+  }
+  return '/api/v1';
+}
+
+const API_BASE = apiBase(import.meta.env.VITE_API_BASE_URL);
+
+async function fetchApi(url: string, options?: RequestInit) {
+  const response = await fetch(url, options);
+  if (response.headers.get('content-type')?.includes('text/html')) {
+    throw new Error('The API returned a web page. Check the deployment settings for /api/v1.');
+  }
+  return response;
+}
 
 export function formatMoney(amount: number, currency: string = 'USD'): string {
   const rounded = Math.round(amount).toLocaleString();
@@ -21,13 +41,13 @@ export function formatMoney(amount: number, currency: string = 'USD'): string {
 }
 
 export async function fetchPresets(): Promise<PresetItem[]> {
-  const res = await fetch(`${API_BASE}/presets`);
+  const res = await fetchApi(`${API_BASE}/presets`);
   if (!res.ok) throw new Error('Failed to load presets');
   return res.json();
 }
 
 export async function runOptimization(payload: OptimizationRequest): Promise<OptimizationResponse> {
-  const res = await fetch(`${API_BASE}/optimize`, {
+  const res = await fetchApi(`${API_BASE}/optimize`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -40,7 +60,7 @@ export async function runOptimization(payload: OptimizationRequest): Promise<Opt
 }
 
 export async function submitRFQ(payload: RFQCreateRequest): Promise<RFQResponse> {
-  const res = await fetch(`${API_BASE}/rfq`, {
+  const res = await fetchApi(`${API_BASE}/rfq`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -53,19 +73,19 @@ export async function submitRFQ(payload: RFQCreateRequest): Promise<RFQResponse>
 }
 
 export async function fetchProjects(): Promise<ProjectRunSummary[]> {
-  const res = await fetch(`${API_BASE}/projects`);
+  const res = await fetchApi(`${API_BASE}/projects`);
   if (!res.ok) throw new Error('Failed to load projects');
   return res.json();
 }
 
 export async function fetchRunInput(runId: string): Promise<OptimizationRequest> {
-  const res = await fetch(`${API_BASE}/runs/${runId}/input`);
+  const res = await fetchApi(`${API_BASE}/runs/${runId}/input`);
   if (!res.ok) throw new Error('Failed to load saved run inputs');
   return res.json();
 }
 
 export async function fetchOffcuts(): Promise<OffcutItemOut[]> {
-  const res = await fetch(`${API_BASE}/offcuts`);
+  const res = await fetchApi(`${API_BASE}/offcuts`);
   if (!res.ok) throw new Error('Failed to load offcuts');
   return res.json();
 }
@@ -76,7 +96,7 @@ export async function createOffcut(payload: {
   length_mm: number;
   quantity: number;
 }): Promise<OffcutItemOut> {
-  const res = await fetch(`${API_BASE}/offcuts`, {
+  const res = await fetchApi(`${API_BASE}/offcuts`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -92,20 +112,20 @@ export interface Reservation {
 }
 
 export async function reservations(): Promise<Reservation[]> {
-  const res = await fetch(`${API_BASE}/inventory/runs`);
+  const res = await fetchApi(`${API_BASE}/inventory/runs`);
   if (!res.ok) throw new Error('Cannot load reservations');
   return res.json();
 }
 
 export async function changeInventory(run: string, action: 'reserve' | 'release' | 'consume', site: string) {
-  const res = await fetch(`${API_BASE}/inventory/${run}/${action}?site_name=${encodeURIComponent(site)}`, {method:'POST'});
+  const res = await fetchApi(`${API_BASE}/inventory/${run}/${action}?site_name=${encodeURIComponent(site)}`, {method:'POST'});
   const data = await res.json();
   if (!res.ok) throw new Error(data.detail || 'Inventory update failed');
   return data as OffcutItemOut[];
 }
 
 export async function deleteOffcut(offcutId: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/offcuts/${offcutId}`, { method: 'DELETE' });
+  const res = await fetchApi(`${API_BASE}/offcuts/${offcutId}`, { method: 'DELETE' });
   if (!res.ok) throw new Error('Failed to delete offcut');
 }
 
