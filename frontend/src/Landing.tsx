@@ -1,4 +1,4 @@
-﻿import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { ArrowRight, ArrowUpRight, Box, Check, FileDown, Move, Scan, Scissors, RotateCcw } from 'lucide-react';
 import './landing.css';
 
