@@ -526,19 +526,56 @@ export const Beam3DViewport: React.FC<Props> = ({
     // Auto bounding-box camera fit (eliminates wasted whitespace!)
     fitCameraToBounds('iso');
 
-    // Click Raycaster for individual bar selection
+    // Click Raycaster & dynamic CAD cursor states (orbit, pan, zoom-in/out, hover bar)
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
+    const domEl = renderer.domElement;
+    domEl.style.cursor = 'grab';
+
     let downX = 0;
     let downY = 0;
+    let isDragging = false;
+    let zoomTimer: number | null = null;
+    let lastHoverCheck = 0;
+
+    const resetIdleCursor = () => {
+      domEl.style.cursor = 'grab';
+    };
 
     const onPointerDown = (e: PointerEvent) => {
       downX = e.clientX;
       downY = e.clientY;
+      isDragging = true;
+      if (e.button === 2 || (e.button === 0 && (e.shiftKey || e.ctrlKey || e.metaKey))) {
+        domEl.style.cursor = 'move';
+      } else if (e.button === 1) {
+        domEl.style.cursor = 'ns-resize';
+      } else {
+        domEl.style.cursor = 'grabbing';
+      }
     };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (isDragging) return;
+      const now = performance.now();
+      if (now - lastHoverCheck < 50) return;
+      lastHoverCheck = now;
+
+      const rect = domEl.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(clickableMeshes, false);
+      domEl.style.cursor = hits.length > 0 ? 'pointer' : 'grab';
+    };
+
     const onPointerUp = (e: PointerEvent) => {
-      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
-      const rect = renderer.domElement.getBoundingClientRect();
+      const wasClick = Math.hypot(e.clientX - downX, e.clientY - downY) <= 6;
+      isDragging = false;
+      resetIdleCursor();
+
+      if (!wasClick || e.button !== 0) return;
+      const rect = domEl.getBoundingClientRect();
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
@@ -549,8 +586,30 @@ export const Beam3DViewport: React.FC<Props> = ({
         setSelectedBar(null);
       }
     };
-    renderer.domElement.addEventListener('pointerdown', onPointerDown);
-    renderer.domElement.addEventListener('pointerup', onPointerUp);
+
+    const onWheel = (e: WheelEvent) => {
+      if (isDragging) return;
+      domEl.style.cursor = e.deltaY < 0 ? 'zoom-in' : 'zoom-out';
+      if (zoomTimer !== null) window.clearTimeout(zoomTimer);
+      zoomTimer = window.setTimeout(() => {
+        zoomTimer = null;
+        if (!isDragging) resetIdleCursor();
+      }, 320);
+    };
+
+    const onWindowPointerUp = () => {
+      if (isDragging) {
+        isDragging = false;
+        resetIdleCursor();
+      }
+    };
+
+    domEl.addEventListener('pointerdown', onPointerDown);
+    domEl.addEventListener('pointermove', onPointerMove);
+    domEl.addEventListener('pointerup', onPointerUp);
+    domEl.addEventListener('pointercancel', onWindowPointerUp);
+    domEl.addEventListener('wheel', onWheel, { passive: true });
+    window.addEventListener('pointerup', onWindowPointerUp);
 
     let rafId = 0;
     const animate = () => {
@@ -585,9 +644,14 @@ export const Beam3DViewport: React.FC<Props> = ({
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (zoomTimer !== null) window.clearTimeout(zoomTimer);
       observer.disconnect();
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      domEl.removeEventListener('pointerdown', onPointerDown);
+      domEl.removeEventListener('pointermove', onPointerMove);
+      domEl.removeEventListener('pointerup', onPointerUp);
+      domEl.removeEventListener('pointercancel', onWindowPointerUp);
+      domEl.removeEventListener('wheel', onWheel);
+      window.removeEventListener('pointerup', onWindowPointerUp);
       ground?.geometry.dispose();
       ground?.material.dispose();
       controls.dispose();
@@ -797,7 +861,7 @@ export const Beam3DViewport: React.FC<Props> = ({
 
       {/* 3D Canvas + Clash Warning Panel + Selected Bar HUD */}
       <div className="relative flex-1 min-h-0">
-        <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+        <div ref={mountRef} className="w-full h-full" />
 
         {/* Color Role Legend */}
         <div className="absolute top-3 left-3 px-2.5 py-1.5 rounded-lg bg-slate-900/85 border border-slate-700/70 flex flex-wrap items-center gap-3 text-[10px] font-mono text-slate-300 pointer-events-none">
