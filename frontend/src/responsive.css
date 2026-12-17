@@ -1,4 +1,4 @@
-.phone-bar, .phone-view { display: none; }
+.phone-bar, .phone-view, .phone-run { display: none; }
 /* Keep engineering drawings and tables at their natural scale inside scrollable panes. */
 .workspace { height: 100dvh; }
 .workspace-header > div:first-child { min-width: 0; }
@@ -69,7 +69,16 @@
   .phone-actions button .action-detail:first-of-type:last-child { margin: 0; }
   .workspace[data-inputs=false] aside, .workspace[data-inputs=true] main { display: none; }
   .workspace #workspace-inputs { width: 100%; }
-  .workspace #workspace-inputs > div { padding-bottom: env(safe-area-inset-bottom); }
+  .workspace[data-inputs=true] #workspace-inputs { display: flex; flex-direction: column; }
+  .workspace #workspace-inputs > div { flex: 1; min-height: 0; }
+  .phone-run {
+    display: block;
+    flex: none;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+    border-top: 1px solid #e2e8f0;
+    background: white;
+  }
+  .phone-run button { min-height: 46px; }
   .workspace #workspace-inputs .grid > div { min-width: 0; }
   .workspace #workspace-inputs select { max-width: 100%; }
   .workspace main > div:last-child { min-width: 0; }

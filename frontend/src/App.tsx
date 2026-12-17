@@ -64,6 +64,7 @@ export default function App() {
   const [apiErrors, setApiErrors] = useState<string[]>([]);
   const [errorsDismissed, setErrorsDismissed] = useState(false);
   const reqCounter = useRef(0);
+  const pendingRun = useRef<number>();
   const issues = useMemo(() => (request ? validateRequest(request) : []), [request]);
   const [showDownloads, setShowDownloads] = useState(false);
   const [showRFQ, setShowRFQ] = useState(false);
@@ -97,8 +98,8 @@ export default function App() {
       return;
     }
     if (issues.length > 0) return;
-    const t = setTimeout(() => executeOptimize(request), 600);
-    return () => clearTimeout(t);
+    pendingRun.current = window.setTimeout(() => executeOptimize(request), 600);
+    return () => window.clearTimeout(pendingRun.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request]);
 
@@ -165,6 +166,16 @@ export default function App() {
               ))}
             </select>
           );
+  const runDisabled = !request || loading || issues.length > 0 || request.members.length === 0;
+  const runNow = () => {
+    if (!request || runDisabled) return;
+    // A manual run replaces the scheduled run for these same inputs.
+    window.clearTimeout(pendingRun.current);
+    closeMenu();
+    setMobileInputs(false);
+    executeOptimize(request);
+  };
+
   const actions = (
     <>
       <button
@@ -180,8 +191,8 @@ export default function App() {
       {/* Run Optimize CTA */}
       <button
         type="button"
-        disabled={!request || loading || issues.length > 0 || request.members.length === 0}
-        onClick={() => { closeMenu(); setMobileInputs(false); if (request) executeOptimize(request); }}
+        disabled={runDisabled}
+        onClick={runNow}
         className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-white text-xs font-semibold shadow-sm transition disabled:opacity-50"
       >
         {loading ? (
@@ -406,6 +417,13 @@ export default function App() {
           ) : (
             <div className="p-6 text-xs text-slate-500">Loading design workspace...</div>
           )}
+          <footer className="phone-run">
+            <button type="button" disabled={runDisabled} onClick={runNow}
+              className="flex items-center justify-center gap-2 w-full rounded-lg bg-orange-400 text-slate-950 text-sm font-bold disabled:opacity-60">
+              {loading ? <Loader2 size={18} className="animate-spin"/> : <Play size={17} fill="currentColor"/>}
+              {loading ? 'Optimizing...' : 'Optimize & Detail'}
+            </button>
+          </footer>
         </aside>
 
         {/* Right Live Output Area */}
