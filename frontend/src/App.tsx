@@ -37,6 +37,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('viewport');
   const [loading, setLoading] = useState(false);
   const [presetId, setPresetId] = useState('');
+  const [resultKey, setResultKey] = useState('');
   const [apiErrors, setApiErrors] = useState<string[]>([]);
   const [errorsDismissed, setErrorsDismissed] = useState(false);
   const reqCounter = useRef(0);
@@ -52,6 +53,7 @@ export default function App() {
       const res = await runOptimization(payload);
       if (id !== reqCounter.current) return;
       setResult(res);
+      setResultKey(JSON.stringify(payload));
     } catch (err) {
       if (id !== reqCounter.current) return;
       setApiErrors(formatApiError(err instanceof Error ? err.message : 'Optimization failed'));
@@ -95,7 +97,8 @@ export default function App() {
 
   const names = new Set(request?.members.map((m) => m.member_name) ?? []);
   const viewResult = result ? { ...result, members_geometry: result.members_geometry.filter((g) => names.has(g.member_name)) } : null;
-  const stale = issues.length > 0 || loading;
+  const outdated = !!result && JSON.stringify(request) !== resultKey;
+  const stale = issues.length > 0 || loading || outdated;
 
   const selectedMemberName =
     request?.members[Math.min(activeMemberIdx, Math.max(0, (request?.members.length ?? 1) - 1))]
@@ -166,8 +169,10 @@ export default function App() {
             <div className="relative">
               <button
                 type="button"
+                disabled={stale}
                 onClick={() => setShowDownloads((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs font-medium transition"
+                title={stale ? 'Results are out of date. Wait for the recalculation to finish.' : undefined}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs font-medium transition disabled:opacity-40"
               >
                 <Download className="w-3.5 h-3.5 text-emerald-400" />
                 Free Exports
@@ -342,6 +347,11 @@ export default function App() {
 
             {result && (
               <div className="hidden md:flex items-center gap-2 text-[11px] font-mono">
+                {outdated && (
+                  <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 font-semibold">
+                    Out of date, recalculating…
+                  </span>
+                )}
                 <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
                   Std: {result.waste_metrics.naive_waste_pct.toFixed(1)}%
                 </span>

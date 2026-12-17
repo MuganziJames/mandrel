@@ -33,7 +33,10 @@ def get_presets() -> list[dict]:
 
 @router.post("/optimize", response_model=OptimizationResponse)
 def optimize_beams(req: OptimizationRequest, db: Session = Depends(get_db)) -> OptimizationResponse:
-    return run_optimization(req, db)
+    try:
+        return run_optimization(req, db)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/runs/{run_id}", response_model=OptimizationResponse)

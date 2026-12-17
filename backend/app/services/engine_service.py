@@ -141,7 +141,7 @@ def create_rfq(payload: RFQCreateRequest, db: Session) -> RFQResponse | None:
             region=s.regions_served,
             supports_bvbs=s.supports_bvbs,
             estimated_lead_days=s.estimated_lead_days,
-            status="DISPATCHED — Awaiting Yard Quote",
+            status="QUEUED: supplier notification not yet connected",
         )
         for s in suppliers
     ]

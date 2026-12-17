@@ -147,6 +147,43 @@ def _solve_diameter_milp(
     return chosen
 
 
+def _trim_excess(solved: list[tuple[list[int], int]], demands: list[int]) -> list[tuple[list[int], int]]:
+    """Remove pieces the MILP over-produced so each length is supplied exactly.
+    Removed pieces become offcut in their stock bar; a bar left empty is not bought."""
+    out = [(list(p), r) for p, r in solved]
+    for i, need in enumerate(demands):
+        excess = sum(p[i] * r for p, r in out) - need
+        while excess > 0:
+            k = next(j for j, (p, _) in enumerate(out) if p[i] > 0)
+            p, r = out[k]
+            newp = list(p)
+            newp[i] -= 1
+            if r > 1:
+                out[k] = (p, r - 1)
+            else:
+                out.pop(k)
+            if any(newp):
+                out.append((newp, 1))
+            excess -= 1
+    return out
+
+
+def _single_length_plan(lengths: list[int], demands: list[int], stock: int) -> list[tuple[list[int], int]]:
+    plan: list[tuple[list[int], int]] = []
+    for i, (l, d) in enumerate(zip(lengths, demands)):
+        per = max(1, stock // l)
+        full, rest = divmod(d, per)
+        pat = [0] * len(lengths)
+        if full:
+            pat[i] = per
+            plan.append((pat, full))
+        if rest:
+            pat2 = [0] * len(lengths)
+            pat2[i] = rest
+            plan.append((pat2, 1))
+    return plan
+
+
 def optimize_cutting_stock(
     bars: list[DetailedBar],
     stock_length_mm: int,
@@ -180,7 +217,12 @@ def optimize_cutting_stock(
         total_req_len_mm = 0
 
         for b in dia_bars:
-            clen = min(b.cutting_length_mm, stock_length_mm)
+            if b.cutting_length_mm > stock_length_mm:
+                raise ValueError(
+                    f"Bar {b.member_name}-{b.bar_mark} (H{dia}) needs {b.cutting_length_mm} mm, "
+                    f"longer than the {stock_length_mm} mm stock bar. Add a splice or use longer stock."
+                )
+            clen = b.cutting_length_mm
             length_demand[clen] += b.total_count
             label = f"{b.member_name}-{b.bar_mark}"
             if label not in length_labels[clen]:
@@ -195,9 +237,12 @@ def optimize_cutting_stock(
         sorted_lengths = sorted(length_demand.keys(), reverse=True)
         demands = [length_demand[l] for l in sorted_lengths]
 
-        solved = _solve_diameter_milp(sorted_lengths, demands, stock_length_mm)
+        solved = _trim_excess(_solve_diameter_milp(sorted_lengths, demands, stock_length_mm), demands)
+        # Never return a plan worse than simple per-length cutting (e.g. solver time limit hit)
+        baseline = _single_length_plan(sorted_lengths, demands, stock_length_mm)
+        if sum(r for _, r in baseline) < sum(r for _, r in solved):
+            solved = baseline
 
-        # Trim any tiny over-production on the last copy of a pattern cleanly
         remaining_demand = dict(length_demand)
         opt_stocks = 0
 
@@ -234,9 +279,8 @@ def optimize_cutting_stock(
             )
             pattern_counter += 1
 
-        # Guarantee optimized is never worse than naive
-        if opt_stocks > naive_stocks:
-            opt_stocks = naive_stocks
+        # Plans must supply exactly what was demanded: no phantom pieces
+        assert all(v == 0 for v in remaining_demand.values()), "cutting plan does not match demand"
 
         req_wt = unit_wt * (total_req_len_mm / 1000.0)
         opt_wt = opt_stocks * stock_bar_wt

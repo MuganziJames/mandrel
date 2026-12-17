@@ -226,10 +226,32 @@ def test_continuous_beam_detailing_and_milp_savings() -> None:
         key = (b.diameter_mm, b.cutting_length_mm)
         demanded[key] = demanded.get(key, 0) + b.total_count
 
+    # Exact: no unmet demand and no phantom over-production
+    assert set(supplied) == set(demanded)
     for key, req in demanded.items():
-        assert supplied.get(key, 0) >= req, f"Unmet demand for {key}: supplied {supplied.get(key, 0)} < {req}"
+        assert supplied[key] == req, f"Plan for {key} supplies {supplied[key]} pieces, demand is {req}"
+
+    # Reported stock count must equal the sum of pattern repeats
+    for dia_row in metrics.by_diameter:
+        reps = sum(p.repeat_count for p in patterns if p.diameter_mm == dia_row.diameter_mm)
+        assert reps == dia_row.stock_bars_optimized
+        assert dia_row.stock_bars_optimized <= dia_row.stock_bars_naive
 
     # Verify MILP beats naive member-by-member cutting
     assert metrics.optimized_waste_pct < metrics.naive_waste_pct
     assert metrics.steel_saved_kg > 0
     assert metrics.total_stock_bars_optimized < metrics.total_stock_bars_naive
+
+
+def test_oversized_bar_is_rejected() -> None:
+    from app.models.schemas import DetailedBar
+
+    bar = DetailedBar(
+        bar_mark="01", member_name="B1", location="x", role="bottom_main", type_size="H16",
+        diameter_mm=16, shape_code="00", dimensions_mm={"A": 13500}, cutting_length_mm=13500,
+        count_per_member=2, member_quantity=1, total_count=2, weight_kg=1.0,
+        x_start_mm=0, x_end_mm=1, span_index=0,
+    )
+    with pytest.raises(ValueError):
+        optimize_cutting_stock([bar], 12000)
+
