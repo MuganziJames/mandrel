@@ -19,6 +19,7 @@ import {
   Box,
   Recycle,
   FolderKanban,
+  Columns3,
 } from 'lucide-react';
 import { formatApiError, makeMember, validateRequest } from './validation';
 import { fetchPresets, getExportUrl, runOptimization } from './api';
@@ -33,9 +34,12 @@ import { ProjectsDashboardModal } from './components/ProjectsDashboardModal';
 import { RFQModal } from './components/RFQModal';
 import type { OptimizationRequest, OptimizationResponse, PresetItem } from './types';
 
-type TabKey = 'viewport' | 'view3d' | 'cutting' | 'offcuts' | 'bbs' | 'audit';
+import { DesignComparison, summarize, type Design } from './components/DesignComparison';
+
+type TabKey = 'viewport' | 'view3d' | 'cutting' | 'offcuts' | 'bbs' | 'audit' | 'compare';
 
 export default function App() {
+  const [saved, setSaved] = useState<Design[]>([]);
   const [presets, setPresets] = useState<PresetItem[]>([]);
   const [request, setRequest] = useState<OptimizationRequest | null>(null);
   const [result, setResult] = useState<OptimizationResponse | null>(null);
@@ -89,7 +93,10 @@ export default function App() {
     fetchPresets()
       .then((list) => {
         setPresets(list);
-        if (list.length > 0) setRequest(list[0].payload);
+        if (list.length > 0) {
+          setRequest(list[0].payload);
+          setPresetId(list[0].id);
+        }
       })
       .catch((err) => setApiErrors([`Cannot reach the Mandrel API: ${err.message}`]));
   }, []);
@@ -136,10 +143,11 @@ export default function App() {
           {presets.length > 0 && (
             <select
               onChange={(e) => handlePresetChange(e.target.value)}
-              defaultValue={presets[0].id}
+              value={presetId}
               title={presets.find((p) => p.id === presetId)?.description}
               className="hidden lg:block ml-3 max-w-[340px] bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-orange-500"
             >
+              <option value="" disabled>Loaded design</option>
               {Array.from(new Set(presets.map((p) => p.group))).map((g) => (
                 <optgroup key={g} label={g}>
                   {presets
@@ -336,13 +344,14 @@ export default function App() {
         {/* Right Live Output Area */}
         <main className="flex-1 flex flex-col min-w-0 h-full">
           {/* Output Navigation Tabs + Live Savings Pill */}
-          <div className="px-4 bg-white border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+          <div className="px-4 bg-white border-b border-slate-200 flex items-center flex-wrap justify-between gap-2 shrink-0 overflow-x-auto whitespace-nowrap">
             <div className="flex items-center gap-1">
               {(
                 [
                   { key: 'viewport', label: '2D Drawing', icon: Ruler },
                   { key: 'view3d', label: '3D Cage', icon: Box },
-                  { key: 'cutting', label: '12m Cutting & Cost', icon: Scissors },
+                  { key: 'cutting', label: 'Cutting & Cost', icon: Scissors },
+                  { key: 'compare', label: 'Compare', icon: Columns3 },
                   { key: 'offcuts', label: 'Offcut Inventory', icon: Recycle },
                   { key: 'bbs', label: 'BS 8666', icon: Table2 },
                   { key: 'audit', label: 'EC2 Audit', icon: ShieldCheck },
@@ -385,7 +394,19 @@ export default function App() {
 
           {/* Active Tab Content */}
           <div className="flex-1 min-h-0">
-            {request && request.members.length === 0 ? (
+            {activeTab === 'compare' && (saved.length > 0 || !!request?.members.length) ? (
+              <DesignComparison
+                current={request && result && !stale && !apiErrors.length ? summarize(request, result, 'Current') : null}
+                saved={saved}
+                onChange={setSaved}
+                onRestore={copy => {
+                  setRequest(copy);
+                  setPresetId('');
+                  setActiveMemberIdx(0);
+                  setResultKey('');
+                }}
+              />
+            ) : request && request.members.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center gap-3 text-slate-500">
                 <img src="/logo.jpg" alt="" className="w-40 opacity-90" />
                 <div className="text-sm">No beams on this floor yet.</div>
@@ -447,6 +468,7 @@ export default function App() {
         <ProjectsDashboardModal
           onLoadProject={(req) => {
             setRequest(req);
+            setPresetId('');
             setActiveMemberIdx(0);
           }}
           onClose={() => setShowProjects(false)}
