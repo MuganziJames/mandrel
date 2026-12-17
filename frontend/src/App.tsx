@@ -1,0 +1,402 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Play,
+  Download,
+  Truck,
+  FileCode2,
+  FileSpreadsheet,
+  FileText,
+  Cpu,
+  Ruler,
+  Scissors,
+  Table2,
+  ShieldCheck,
+  Loader2,
+  ChevronDown,
+  AlertTriangle,
+  X,
+  Plus,
+} from 'lucide-react';
+import { formatApiError, makeMember, validateRequest } from './validation';
+import { fetchPresets, getExportUrl, runOptimization } from './api';
+import { InputGridPanel } from './components/InputGridPanel';
+import { BeamViewport } from './components/BeamViewport';
+import { CuttingStockDashboard } from './components/CuttingStockDashboard';
+import { BBSScheduleTable } from './components/BBSScheduleTable';
+import { EurocodeAuditPanel } from './components/EurocodeAuditPanel';
+import { RFQModal } from './components/RFQModal';
+import type { OptimizationRequest, OptimizationResponse, PresetItem } from './types';
+
+type TabKey = 'viewport' | 'cutting' | 'bbs' | 'audit';
+
+export default function App() {
+  const [presets, setPresets] = useState<PresetItem[]>([]);
+  const [request, setRequest] = useState<OptimizationRequest | null>(null);
+  const [result, setResult] = useState<OptimizationResponse | null>(null);
+  const [activeMemberIdx, setActiveMemberIdx] = useState(0);
+  const [activeTab, setActiveTab] = useState<TabKey>('viewport');
+  const [loading, setLoading] = useState(false);
+  const [presetId, setPresetId] = useState('');
+  const [apiErrors, setApiErrors] = useState<string[]>([]);
+  const [errorsDismissed, setErrorsDismissed] = useState(false);
+  const reqCounter = useRef(0);
+  const issues = useMemo(() => (request ? validateRequest(request) : []), [request]);
+  const [showDownloads, setShowDownloads] = useState(false);
+  const [showRFQ, setShowRFQ] = useState(false);
+
+  const executeOptimize = async (payload: OptimizationRequest) => {
+    const id = ++reqCounter.current;
+    setLoading(true);
+    setApiErrors([]);
+    try {
+      const res = await runOptimization(payload);
+      if (id !== reqCounter.current) return;
+      setResult(res);
+    } catch (err) {
+      if (id !== reqCounter.current) return;
+      setApiErrors(formatApiError(err instanceof Error ? err.message : 'Optimization failed'));
+      setErrorsDismissed(false);
+    } finally {
+      if (id === reqCounter.current) setLoading(false);
+    }
+  };
+
+  // Auto re-run (debounced) whenever inputs change and are valid
+  useEffect(() => {
+    if (!request) return;
+    if (request.members.length === 0) {
+      reqCounter.current++;
+      setResult(null);
+      setLoading(false);
+      return;
+    }
+    if (issues.length > 0) return;
+    const t = setTimeout(() => executeOptimize(request), 600);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request]);
+
+  useEffect(() => {
+    fetchPresets()
+      .then((list) => {
+        setPresets(list);
+        if (list.length > 0) setRequest(list[0].payload);
+      })
+      .catch((err) => setApiErrors([`Cannot reach the Mandrel API: ${err.message}`]));
+  }, []);
+
+  const handlePresetChange = (presetId: string) => {
+    setPresetId(presetId);
+    const found = presets.find((p) => p.id === presetId);
+    if (!found) return;
+    setRequest(found.payload);
+    setActiveMemberIdx(0);
+  };
+
+  const names = new Set(request?.members.map((m) => m.member_name) ?? []);
+  const viewResult = result ? { ...result, members_geometry: result.members_geometry.filter((g) => names.has(g.member_name)) } : null;
+  const stale = issues.length > 0 || loading;
+
+  const selectedMemberName =
+    request?.members[Math.min(activeMemberIdx, Math.max(0, (request?.members.length ?? 1) - 1))]
+      ?.member_name ?? 'B1';
+
+  return (
+    <div className="h-screen flex flex-col overflow-hidden bg-slate-100">
+      {/* Top Engineering Studio Bar */}
+      <header className="h-14 bg-slate-950 text-white px-4 flex items-center justify-between gap-3 shrink-0 border-b border-slate-800">
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            <div className="w-10 h-10 rounded-lg bg-white overflow-hidden shadow ring-1 ring-orange-500/60 shrink-0">
+              <img src="/logo.jpg" alt="Mandrel" className="max-w-none w-[88px] pointer-events-none select-none" style={{ marginLeft: -24, marginTop: -16 }} />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="font-bold tracking-tight text-sm">MANDREL</span>
+                <span className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-slate-800 text-orange-400 border border-slate-700">
+                  EN 1992-1-1 · BS 8666
+                </span>
+              </div>
+              <div className="text-[10px] text-slate-400 hidden sm:block">
+                Free Structural Rebar Optimization & Digital Steel Dispatch
+              </div>
+            </div>
+          </div>
+
+          {presets.length > 0 && (
+            <select
+              onChange={(e) => handlePresetChange(e.target.value)}
+              defaultValue={presets[0].id}
+              title={presets.find((p) => p.id === presetId)?.description}
+              className="hidden lg:block ml-3 max-w-[340px] bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-orange-500"
+            >
+              {Array.from(new Set(presets.map((p) => p.group))).map((g) => (
+                <optgroup key={g} label={g}>
+                  {presets
+                    .filter((p) => p.group === g)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.label}
+                      </option>
+                    ))}
+                </optgroup>
+              ))}
+            </select>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          {/* Run Optimize CTA */}
+          <button
+            type="button"
+            disabled={!request || loading || issues.length > 0 || request.members.length === 0}
+            onClick={() => request && executeOptimize(request)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-white text-xs font-semibold shadow-sm transition disabled:opacity-50"
+          >
+            {loading ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Play className="w-3.5 h-3.5 fill-current" />
+            )}
+            Optimize & Detail
+          </button>
+
+          {/* Free Engineering Deliverables Dropdown */}
+          {result && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowDownloads((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs font-medium transition"
+              >
+                <Download className="w-3.5 h-3.5 text-emerald-400" />
+                Free Exports
+                <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+              </button>
+
+              {showDownloads && (
+                <div
+                  className="absolute right-0 mt-1.5 w-64 bg-white text-slate-900 rounded-xl shadow-xl border border-slate-200 py-1.5 z-40 text-xs"
+                  onMouseLeave={() => setShowDownloads(false)}
+                >
+                  <a
+                    href={getExportUrl(result.run_id, 'dxf')}
+                    className="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50"
+                  >
+                    <FileCode2 className="w-4 h-4 text-blue-600" />
+                    <div>
+                      <div className="font-semibold">AutoCAD Drawing (.dxf)</div>
+                      <div className="text-[10px] text-slate-500">Layered elevation & sections</div>
+                    </div>
+                  </a>
+                  <a
+                    href={getExportUrl(result.run_id, 'bbs-pdf')}
+                    className="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50"
+                  >
+                    <FileText className="w-4 h-4 text-rose-600" />
+                    <div>
+                      <div className="font-semibold">BS 8666 Schedule & Cut Plan (.pdf)</div>
+                      <div className="text-[10px] text-slate-500">Ready for site & fabrication</div>
+                    </div>
+                  </a>
+                  <a
+                    href={getExportUrl(result.run_id, 'calc-pdf')}
+                    className="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                    <div>
+                      <div className="font-semibold">Eurocode 2 Calc Sheet (.pdf)</div>
+                      <div className="text-[10px] text-slate-500">Clause-by-clause audit report</div>
+                    </div>
+                  </a>
+                  <a
+                    href={getExportUrl(result.run_id, 'bbs-xlsx')}
+                    className="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50"
+                  >
+                    <FileSpreadsheet className="w-4 h-4 text-green-700" />
+                    <div>
+                      <div className="font-semibold">Excel Bar Schedule (.xlsx)</div>
+                      <div className="text-[10px] text-slate-500">Editable QS / procurement sheet</div>
+                    </div>
+                  </a>
+                  <div className="my-1 border-t border-slate-100" />
+                  <a
+                    href={getExportUrl(result.run_id, 'bvbs')}
+                    className="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50"
+                  >
+                    <Cpu className="w-4 h-4 text-amber-600" />
+                    <div>
+                      <div className="font-semibold">CNC Machine Feed (BVBS .abs)</div>
+                      <div className="text-[10px] text-slate-500">Direct automated bend-line ASCII</div>
+                    </div>
+                  </a>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Revenue Trigger CTA */}
+          {result && (
+            <button
+              type="button"
+              disabled={stale}
+              onClick={() => setShowRFQ(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold shadow-sm transition disabled:opacity-40"
+            >
+              <Truck className="w-3.5 h-3.5" />
+              Get Cut-and-Bend Quotes
+            </button>
+          )}
+        </div>
+      </header>
+
+      {apiErrors.length > 0 && !errorsDismissed && (
+        <div className="mx-4 mt-3 rounded-xl border border-rose-300 bg-rose-50 shadow-sm shrink-0">
+          <div className="flex items-start gap-3 p-3">
+            <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+            <div className="flex-1 min-w-0">
+              <div className="text-sm font-bold text-rose-900">The optimizer rejected these inputs</div>
+              <ul className="mt-1 space-y-0.5 text-xs text-rose-800 list-disc pl-4">
+                {apiErrors.map((e, i) => (
+                  <li key={i}>{e}</li>
+                ))}
+              </ul>
+            </div>
+            <button type="button" onClick={() => setErrorsDismissed(true)} className="text-rose-500 hover:text-rose-800">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+      {issues.length > 0 && request && request.members.length > 0 && (
+        <div className="mx-4 mt-3 rounded-xl border border-amber-300 bg-amber-50 shadow-sm shrink-0 max-h-40 overflow-y-auto">
+          <div className="flex items-start gap-3 p-3">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div className="flex-1 min-w-0">
+              <div className="text-sm font-bold text-amber-900">
+                {issues.length} input {issues.length === 1 ? 'issue' : 'issues'} to fix. Fields are highlighted in red; results update automatically once fixed.
+              </div>
+              <ul className="mt-1 space-y-0.5 text-xs text-amber-900">
+                {issues.map((i) => (
+                  <li key={i.key}>
+                    <button
+                      type="button"
+                      onClick={() => i.member >= 0 && setActiveMemberIdx(i.member)}
+                      className="text-left hover:underline"
+                    >
+                      • {i.message}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Main Split Workspace */}
+      <div className="flex-1 flex min-h-0">
+        {/* Left Input Grid */}
+        <aside className="w-[380px] xl:w-[430px] shrink-0 h-full">
+          {request ? (
+            <InputGridPanel
+              request={request}
+              onChange={setRequest}
+              activeMemberIdx={activeMemberIdx}
+              onSelectMember={setActiveMemberIdx}
+              issues={issues}
+            />
+          ) : (
+            <div className="p-6 text-xs text-slate-500">Loading design workspace...</div>
+          )}
+        </aside>
+
+        {/* Right Live Output Area */}
+        <main className="flex-1 flex flex-col min-w-0 h-full">
+          {/* Output Navigation Tabs + Live Savings Pill */}
+          <div className="px-4 bg-white border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-1">
+              {(
+                [
+                  { key: 'viewport', label: '2D Beam Drawing', icon: Ruler },
+                  { key: 'cutting', label: '12m Cutting & Waste', icon: Scissors },
+                  { key: 'bbs', label: 'BS 8666 Schedule', icon: Table2 },
+                  { key: 'audit', label: 'Eurocode 2 Audit', icon: ShieldCheck },
+                ] as const
+              ).map(({ key, label, icon: Icon }) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setActiveTab(key)}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-3 text-xs font-semibold border-b-2 transition ${
+                    activeTab === key
+                      ? 'border-blue-600 text-blue-700'
+                      : 'border-transparent text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {result && (
+              <div className="hidden md:flex items-center gap-2 text-[11px] font-mono">
+                <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
+                  Std: {result.waste_metrics.naive_waste_pct.toFixed(1)}%
+                </span>
+                <span className="text-slate-400">→</span>
+                <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
+                  Mandrel: {result.waste_metrics.optimized_waste_pct.toFixed(1)}% (Save{' '}
+                  {result.waste_metrics.steel_saved_kg.toLocaleString()} kg)
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Active Tab Content */}
+          <div className="flex-1 min-h-0">
+            {request && request.members.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center gap-3 text-slate-500">
+                <img src="/logo.jpg" alt="" className="w-40 opacity-90" />
+                <div className="text-sm">No beams on this floor yet.</div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRequest({ ...request, members: [makeMember(1)] });
+                    setActiveMemberIdx(0);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-400 text-white text-xs font-semibold shadow"
+                >
+                  <Plus className="w-4 h-4" /> Add your first beam
+                </button>
+              </div>
+            ) : !result || !viewResult ? (
+              <div className="h-full flex items-center justify-center text-sm text-slate-500 gap-2">
+                {issues.length > 0 ? 'Fix the highlighted inputs to see results.' : (<><Loader2 className="w-4 h-4 animate-spin" /> Running Eurocode 2 & HiGHS MILP solver...</>)}
+              </div>
+            ) : (
+              <>
+                {activeTab === 'viewport' && (
+                  <BeamViewport
+                    result={viewResult}
+                    selectedMemberName={selectedMemberName}
+                    onSelectMemberName={(name) => {
+                      const idx = request?.members.findIndex((m) => m.member_name === name) ?? 0;
+                      if (idx >= 0) setActiveMemberIdx(idx);
+                    }}
+                  />
+                )}
+                {activeTab === 'cutting' && <CuttingStockDashboard result={result} />}
+                {activeTab === 'bbs' && <BBSScheduleTable result={result} />}
+                {activeTab === 'audit' && <EurocodeAuditPanel result={result} />}
+              </>
+            )}
+          </div>
+        </main>
+      </div>
+
+      {showRFQ && result && <RFQModal result={result} onClose={() => setShowRFQ(false)} />}
+    </div>
+  );
+}
