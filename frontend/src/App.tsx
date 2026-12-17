@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Menu,
   Play,
   Download,
   Truck,
@@ -38,6 +39,16 @@ import type { OptimizationRequest, OptimizationResponse, PresetItem } from './ty
 import { DesignComparison, summarize, type Design } from './components/DesignComparison';
 
 type TabKey = 'viewport' | 'view3d' | 'cutting' | 'offcuts' | 'bbs' | 'audit' | 'compare';
+
+const views = [
+  { key: 'viewport', label: '2D Drawing', icon: Ruler },
+  { key: 'view3d', label: '3D Cage', icon: Box },
+  { key: 'cutting', label: 'Cutting & Cost', icon: Scissors },
+  { key: 'compare', label: 'Compare', icon: Columns3 },
+  { key: 'offcuts', label: 'Offcut Inventory', icon: Recycle },
+  { key: 'bbs', label: 'BS 8666', icon: Table2 },
+  { key: 'audit', label: 'EC2 Audit', icon: ShieldCheck },
+] as const;
 
 export default function App() {
   const [saved, setSaved] = useState<Design[]>([]);
@@ -120,9 +131,195 @@ export default function App() {
     request?.members[Math.min(activeMemberIdx, Math.max(0, (request?.members.length ?? 1) - 1))]
       ?.member_name ?? 'B1';
 
+  const drawer = useRef<HTMLDialogElement>(null);
+  const closeMenu = () => drawer.current?.close();
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 960px)');
+    const handleChange = () => {
+      drawer.current?.close();
+      setShowDownloads(false);
+    };
+    desktop.addEventListener('change', handleChange);
+    return () => desktop.removeEventListener('change', handleChange);
+  }, []);
+
+  const presetPicker = presets.length > 0 && (
+            <select
+              onChange={(e) => { handlePresetChange(e.target.value); closeMenu(); }}
+              aria-label="Project preset"
+              value={presetId}
+              title={presets.find((p) => p.id === presetId)?.description}
+              className="hidden lg:block ml-3 max-w-[340px] bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-orange-500"
+            >
+              <option value="" disabled>Loaded design</option>
+              {Array.from(new Set(presets.map((p) => p.group))).map((g) => (
+                <optgroup key={g} label={g}>
+                  {presets
+                    .filter((p) => p.group === g)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.label}
+                      </option>
+                    ))}
+                </optgroup>
+              ))}
+            </select>
+          );
+  const actions = (
+    <>
+      <button
+        type="button"
+        onClick={() => { closeMenu(); setShowProjects(true); }}
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs font-medium transition"
+        title="Saved Projects & Revision Comparison"
+      >
+        <FolderKanban className="w-3.5 h-3.5 text-orange-400" />
+        Projects
+      </button>
+
+      {/* Run Optimize CTA */}
+      <button
+        type="button"
+        disabled={!request || loading || issues.length > 0 || request.members.length === 0}
+        onClick={() => { closeMenu(); setMobileInputs(false); if (request) executeOptimize(request); }}
+        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-white text-xs font-semibold shadow-sm transition disabled:opacity-50"
+      >
+        {loading ? (
+          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+        ) : (
+          <Play className="w-3.5 h-3.5 fill-current" />
+        )}
+        Optimize<span className="action-detail">&amp; Detail</span>
+      </button>
+
+      {/* Free Engineering Deliverables Dropdown */}
+      {result && (
+        <div className="relative">
+          <button
+            type="button"
+            disabled={stale}
+            onClick={() => setShowDownloads((v) => !v)}
+            title={stale ? 'Results are out of date. Wait for the recalculation to finish.' : undefined}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs font-medium transition disabled:opacity-40"
+          >
+            <Download className="w-3.5 h-3.5 text-emerald-400" />
+            <span className="action-detail">Free</span> Exports
+            <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+          </button>
+
+          {showDownloads && (
+            <div
+              className="absolute right-0 mt-1.5 w-64 bg-white text-slate-900 rounded-xl shadow-xl border border-slate-200 py-1.5 z-40 text-xs"
+              onMouseLeave={() => { if (!drawer.current?.open) setShowDownloads(false); }}
+            >
+              <a
+                href={getExportUrl(result.run_id, 'dxf')}
+                className="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50"
+              >
+                <FileCode2 className="w-4 h-4 text-blue-600" />
+                <div>
+                  <div className="font-semibold">AutoCAD Drawing (.dxf)</div>
+                  <div className="text-[10px] text-slate-500">Layered elevation & sections</div>
+                </div>
+              </a>
+              <a
+                href={getExportUrl(result.run_id, 'bbs-pdf')}
+                className="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50"
+              >
+                <FileText className="w-4 h-4 text-rose-600" />
+                <div>
+                  <div className="font-semibold">BS 8666 Schedule & Cut Plan (.pdf)</div>
+                  <div className="text-[10px] text-slate-500">Ready for site & fabrication</div>
+                </div>
+              </a>
+              <a
+                href={getExportUrl(result.run_id, 'calc-pdf')}
+                className="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50"
+              >
+                <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                <div>
+                  <div className="font-semibold">Eurocode 2 Calc Sheet (.pdf)</div>
+                  <div className="text-[10px] text-slate-500">Clause-by-clause audit report</div>
+                </div>
+              </a>
+              <a
+                href={getExportUrl(result.run_id, 'bbs-xlsx')}
+                className="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-green-700" />
+                <div>
+                  <div className="font-semibold">Excel Bar Schedule (.xlsx)</div>
+                  <div className="text-[10px] text-slate-500">Editable QS / procurement sheet</div>
+                </div>
+              </a>
+              <div className="my-1 border-t border-slate-100" />
+              <a
+                href={getExportUrl(result.run_id, 'bvbs')}
+                className="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50"
+              >
+                <Cpu className="w-4 h-4 text-amber-600" />
+                <div>
+                  <div className="font-semibold">CNC Machine Feed (BVBS .abs)</div>
+                  <div className="text-[10px] text-slate-500">Direct automated bend-line ASCII</div>
+                </div>
+              </a>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Revenue Trigger CTA */}
+      {result && (
+        <button
+          type="button"
+          disabled={stale}
+          onClick={() => { closeMenu(); setShowRFQ(true); }}
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold shadow-sm transition disabled:opacity-40"
+        >
+          <Truck className="w-3.5 h-3.5" />
+          <span className="action-detail">Request a quote</span><span className="compact-quote hidden">Quote</span>
+        </button>
+      )}
+    </>
+  );
+
   return (
     <div data-inputs={mobileInputs} className="workspace h-screen flex flex-col overflow-hidden bg-slate-100">
-      {/* Top Engineering Studio Bar */}
+      <div className="phone-bar">
+        <button type="button" aria-label="Open workspace menu" aria-haspopup="dialog"
+          onClick={() => drawer.current?.showModal()}><Menu size={23}/></button>
+        <a href="/" className="font-bold tracking-tight text-sm">MANDREL</a>
+        <div className="phone-switch">
+          <button aria-pressed={mobileInputs} onClick={() => setMobileInputs(true)}>Inputs</button>
+          <button aria-pressed={!mobileInputs} onClick={() => setMobileInputs(false)}>Results</button>
+        </div>
+      </div>
+      <dialog ref={drawer} aria-label="Workspace menu" className="phone-drawer"
+        onClose={() => setShowDownloads(false)}
+        onClick={e => { if (e.target === e.currentTarget) closeMenu(); }}>
+        <div className="min-h-full p-4">
+          <div className="flex items-center justify-between">
+            <strong className="text-lg">Workspace</strong>
+            <button aria-label="Close menu" onClick={closeMenu}><X size={20}/></button>
+          </div>
+          <div className="phone-label">Project preset</div>
+          {presetPicker}
+          <div className="phone-label">Workspace views</div>
+          <nav>
+            <button aria-pressed={mobileInputs} onClick={() => { setMobileInputs(true); closeMenu(); }}>
+              <FileSpreadsheet size={18}/> Design inputs
+            </button>
+            {views.map(({key, label, icon: Icon}) => (
+              <button key={key} aria-pressed={!mobileInputs && activeTab === key}
+                onClick={() => { setMobileInputs(false); setActiveTab(key); closeMenu(); }}>
+                <Icon size={18}/>{label}
+              </button>
+            ))}
+          </nav>
+          <div className="phone-label">Project actions</div>
+          <div className="phone-actions">{actions}</div>
+        </div>
+      </dialog>
       <header className="workspace-header h-14 bg-slate-950 text-white px-4 flex items-center justify-between gap-3 shrink-0 border-b border-slate-800">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
@@ -142,149 +339,11 @@ export default function App() {
             </div>
           </div>
 
-          {presets.length > 0 && (
-            <select
-              onChange={(e) => handlePresetChange(e.target.value)}
-              aria-label="Project preset"
-              value={presetId}
-              title={presets.find((p) => p.id === presetId)?.description}
-              className="hidden lg:block ml-3 max-w-[340px] bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-orange-500"
-            >
-              <option value="" disabled>Loaded design</option>
-              {Array.from(new Set(presets.map((p) => p.group))).map((g) => (
-                <optgroup key={g} label={g}>
-                  {presets
-                    .filter((p) => p.group === g)
-                    .map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.label}
-                      </option>
-                    ))}
-                </optgroup>
-              ))}
-            </select>
-          )}
+          {presetPicker}
         </div>
 
         <div className="workspace-actions flex items-center gap-2">
-          <button type="button" className="panel-toggle hidden rounded-lg bg-blue-600 text-xs font-semibold"
-            aria-controls="workspace-inputs" aria-expanded={mobileInputs}
-            onClick={() => setMobileInputs(v => !v)}>
-            {mobileInputs ? 'Results' : 'Inputs'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowProjects(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs font-medium transition"
-            title="Saved Projects & Revision Comparison"
-          >
-            <FolderKanban className="w-3.5 h-3.5 text-orange-400" />
-            Projects
-          </button>
-
-          {/* Run Optimize CTA */}
-          <button
-            type="button"
-            disabled={!request || loading || issues.length > 0 || request.members.length === 0}
-            onClick={() => request && executeOptimize(request)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-white text-xs font-semibold shadow-sm transition disabled:opacity-50"
-          >
-            {loading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Play className="w-3.5 h-3.5 fill-current" />
-            )}
-            Optimize<span className="action-detail">&amp; Detail</span>
-          </button>
-
-          {/* Free Engineering Deliverables Dropdown */}
-          {result && (
-            <div className="relative">
-              <button
-                type="button"
-                disabled={stale}
-                onClick={() => setShowDownloads((v) => !v)}
-                title={stale ? 'Results are out of date. Wait for the recalculation to finish.' : undefined}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs font-medium transition disabled:opacity-40"
-              >
-                <Download className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="action-detail">Free</span> Exports
-                <ChevronDown className="w-3.5 h-3.5 opacity-70" />
-              </button>
-
-              {showDownloads && (
-                <div
-                  className="absolute right-0 mt-1.5 w-64 bg-white text-slate-900 rounded-xl shadow-xl border border-slate-200 py-1.5 z-40 text-xs"
-                  onMouseLeave={() => setShowDownloads(false)}
-                >
-                  <a
-                    href={getExportUrl(result.run_id, 'dxf')}
-                    className="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50"
-                  >
-                    <FileCode2 className="w-4 h-4 text-blue-600" />
-                    <div>
-                      <div className="font-semibold">AutoCAD Drawing (.dxf)</div>
-                      <div className="text-[10px] text-slate-500">Layered elevation & sections</div>
-                    </div>
-                  </a>
-                  <a
-                    href={getExportUrl(result.run_id, 'bbs-pdf')}
-                    className="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50"
-                  >
-                    <FileText className="w-4 h-4 text-rose-600" />
-                    <div>
-                      <div className="font-semibold">BS 8666 Schedule & Cut Plan (.pdf)</div>
-                      <div className="text-[10px] text-slate-500">Ready for site & fabrication</div>
-                    </div>
-                  </a>
-                  <a
-                    href={getExportUrl(result.run_id, 'calc-pdf')}
-                    className="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50"
-                  >
-                    <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                    <div>
-                      <div className="font-semibold">Eurocode 2 Calc Sheet (.pdf)</div>
-                      <div className="text-[10px] text-slate-500">Clause-by-clause audit report</div>
-                    </div>
-                  </a>
-                  <a
-                    href={getExportUrl(result.run_id, 'bbs-xlsx')}
-                    className="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50"
-                  >
-                    <FileSpreadsheet className="w-4 h-4 text-green-700" />
-                    <div>
-                      <div className="font-semibold">Excel Bar Schedule (.xlsx)</div>
-                      <div className="text-[10px] text-slate-500">Editable QS / procurement sheet</div>
-                    </div>
-                  </a>
-                  <div className="my-1 border-t border-slate-100" />
-                  <a
-                    href={getExportUrl(result.run_id, 'bvbs')}
-                    className="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50"
-                  >
-                    <Cpu className="w-4 h-4 text-amber-600" />
-                    <div>
-                      <div className="font-semibold">CNC Machine Feed (BVBS .abs)</div>
-                      <div className="text-[10px] text-slate-500">Direct automated bend-line ASCII</div>
-                    </div>
-                  </a>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Revenue Trigger CTA */}
-          {result && (
-            <button
-              type="button"
-              disabled={stale}
-              onClick={() => setShowRFQ(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold shadow-sm transition disabled:opacity-40"
-            >
-              <Truck className="w-3.5 h-3.5" />
-              <span className="action-detail">Request a quote</span><span className="compact-quote hidden">Quote</span>
-            </button>
-          )}
+          {actions}
         </div>
       </header>
 
@@ -351,21 +410,15 @@ export default function App() {
 
         {/* Right Live Output Area */}
         <main className="flex-1 flex flex-col min-w-0 h-full">
-          {/* Output Navigation Tabs + Live Savings Pill */}
+          <button className="phone-view" onClick={() => drawer.current?.showModal()} aria-haspopup="dialog">
+            {views.find(view => view.key === activeTab)?.label} <ChevronDown size={16}/>
+            <span className="ml-auto truncate text-xs font-normal">
+              {outdated ? 'Out of date' : loading ? 'Calculating...' : request?.project_name}
+            </span>
+          </button>
           <div className="workspace-tabs px-4 bg-white border-b border-slate-200 flex items-center flex-wrap justify-between gap-2 shrink-0 overflow-x-auto whitespace-nowrap">
-            {outdated && <span className="mobile-stale hidden bg-amber-100 text-amber-900 text-xs px-2 py-1">Out of date</span>}
             <div className="flex items-center gap-1">
-              {(
-                [
-                  { key: 'viewport', label: '2D Drawing', icon: Ruler },
-                  { key: 'view3d', label: '3D Cage', icon: Box },
-                  { key: 'cutting', label: 'Cutting & Cost', icon: Scissors },
-                  { key: 'compare', label: 'Compare', icon: Columns3 },
-                  { key: 'offcuts', label: 'Offcut Inventory', icon: Recycle },
-                  { key: 'bbs', label: 'BS 8666', icon: Table2 },
-                  { key: 'audit', label: 'EC2 Audit', icon: ShieldCheck },
-                ] as const
-              ).map(({ key, label, icon: Icon }) => (
+              {views.map(({ key, label, icon: Icon }) => (
                 <button
                   key={key}
                   type="button"

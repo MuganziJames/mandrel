@@ -1,3 +1,4 @@
+.phone-bar, .phone-view { display: none; }
 /* Keep engineering drawings and tables at their natural scale inside scrollable panes. */
 .workspace { height: 100dvh; }
 .workspace-header > div:first-child { min-width: 0; }
@@ -38,30 +39,39 @@
   .workspace-header .workspace-actions button { min-height: 38px; }
 }
 @media (max-width: 959px) {
-  .workspace .workspace-header { height: auto; flex-wrap: wrap; gap: 7px; padding: 7px 10px; }
-  .workspace-header > div:first-child { width: 100%; }
-  .workspace-header select { height: 36px; flex: 1; }
-  .workspace-actions { width: 100%; gap: 5px; }
-  .workspace-actions > * { flex: 1; }
-  .workspace .workspace-actions button {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    width: 100%;
-    padding: 4px;
-    gap: 3px;
+  .workspace .workspace-header, .workspace .workspace-tabs { display: none; }
+  .phone-bar, .phone-view { display: flex; align-items: center; flex-shrink: 0; }
+  .phone-bar { background: #020617; color: white; padding: 6px 12px 6px 4px; }
+  .phone-bar > button, .phone-drawer button[aria-label="Close menu"] {
+    display: grid; place-items: center; width: 44px; height: 44px;
   }
-  .workspace-actions .relative { position: static; }
-  .workspace-header { position: relative; }
-  .workspace-actions .absolute { right: 8px; top: 100%; margin: 0; max-height: 60dvh; overflow: auto; }
-  .workspace-actions .absolute a { min-height: 42px; }
+  .phone-switch { display: flex; margin-left: auto; padding: 3px; background: #1e293b; border-radius: 10px; }
+  .phone-switch button { padding: 0 13px; height: 38px; font-size: 13px; font-weight: 600; border-radius: 7px; }
+  .phone-switch button[aria-pressed=true] { background: #fb923c; color: #0f172a; }
+  .phone-view { gap: 7px; background: white; padding: 0 15px; min-height: 44px;
+    font-size: 14px; font-weight: 600; white-space: nowrap; border-bottom: 1px solid #e2e8f0; }
+  .phone-view svg { flex-shrink: 0; }
+  .phone-view span { color: #64748b; }
+  .phone-drawer { margin: 0; width: min(360px, 92vw); max-height: 100dvh; height: 100dvh;
+    padding: 0; border: none; background: #fff; color: #0f172a; overscroll-behavior: contain; }
+  .phone-drawer::backdrop { background: rgb(2 6 23 / .58); }
+  .phone-drawer > div { padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+  .phone-label { margin: 16px 0 7px; font-size: 11px; font-weight: bold; color: #64748b;
+    letter-spacing: .08em; text-transform: uppercase; }
+  .phone-drawer select { display: block; width: 100%; margin: 0; height: 44px; }
+  .phone-drawer nav button, .phone-actions button { display: flex; align-items: center; gap: 12px;
+    min-height: 44px; width: 100%; padding-inline: 12px; border-radius: 8px; font-size: 14px; }
+  .phone-drawer nav button[aria-pressed=true] { background: #fff1e6; color: #9a3412; font-weight: bold; }
+  .phone-actions { display: grid; gap: 6px; }
+  .phone-actions .absolute { position: static; width: 100%; }
+  .phone-actions a { min-height: 48px; }
+  .phone-actions button .action-detail { margin-left: -8px; }
+  .phone-actions button .action-detail:first-of-type:last-child { margin: 0; }
   .workspace[data-inputs=false] aside, .workspace[data-inputs=true] main { display: none; }
   .workspace #workspace-inputs { width: 100%; }
   .workspace #workspace-inputs > div { padding-bottom: env(safe-area-inset-bottom); }
   .workspace #workspace-inputs .grid > div { min-width: 0; }
   .workspace #workspace-inputs select { max-width: 100%; }
-  .workspace .workspace-tabs { flex-wrap: nowrap; scrollbar-width: thin; }
-  .workspace .workspace-tabs > div:nth-child(2) { display: none; }
   .workspace main > div:last-child { min-width: 0; }
   .workspace main .overflow-y-auto, .workspace aside { overflow-wrap: anywhere; }
   .workspace main table { overflow-wrap: normal; }
@@ -83,9 +93,6 @@
   .workspace input[type=checkbox] { width: 18px; height: 18px; flex-shrink: 0; }
 }
 @media (max-width: 600px) {
-  .workspace-header .workspace-actions button { flex-direction: column; font-size: 11px; min-height: 43px; }
-  .workspace-actions button svg.opacity-70 { display: none; }
-  .workspace .workspace-actions .panel-toggle { font-size: 12px; }
   .workspace main .p-5 { padding: 10px; }
   .workspace main .p-4 { padding: 12px; }
   .workspace main .overflow-y-auto .flex.items-center.justify-between { flex-wrap: wrap; gap: 6px; }
@@ -97,11 +104,6 @@
 
 }
 @media (max-height: 500px) and (max-width: 959px) {
-  .workspace .workspace-header { flex-wrap: nowrap; }
-  .workspace-header > div:first-child { width: 35%; }
-  .workspace-header > div:first-child > div { display: none; }
-  .workspace .workspace-actions { flex: 1; }
   .workspace .drawing-view > div:first-child { flex-wrap: nowrap; overflow-x: auto; padding-block: 3px; }
   .workspace .drawing-view > div:nth-child(2) { display: none; }
 }
-@media (max-width:959px) { .workspace-tabs .mobile-stale { display:block; position:sticky; left:0; } }
