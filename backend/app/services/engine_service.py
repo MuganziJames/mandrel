@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
+from app.core.clash_detector import detect_clashes
 from app.core.detailing import detail_beam_member
 from app.core.optimizer import optimize_cutting_stock
 from app.models.db import BeamRun, OffcutInventory, OptimizationRun, Project, RFQ, Supplier
@@ -66,6 +67,7 @@ def run_optimization(req: OptimizationRequest, db: Session) -> OptimizationRespo
         available_offcuts=available_offcuts,
     )
 
+    clashes = detect_clashes(all_geom, all_bars, req.params)
     summary_passed = all(rec.status != "FAIL" for rec in audit)
     run_id = str(uuid.uuid4())[:12]
 
@@ -82,6 +84,7 @@ def run_optimization(req: OptimizationRequest, db: Session) -> OptimizationRespo
         reusable_offcuts=reusable_offcuts,
         waste_metrics=metrics,
         eurocode_audit=audit,
+        clashes=clashes,
         summary_passed=summary_passed,
     )
 

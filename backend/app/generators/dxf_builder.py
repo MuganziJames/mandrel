@@ -101,8 +101,13 @@ def build_dxf_bytes(result: OptimizationResponse) -> bytes:
                 dxfattribs={"layer": "STIRRUPS", "height": 65},
             ).set_placement((z_mid, y_offset + h / 2.0), align=TextEntityAlignment.MIDDLE_CENTER)
 
-        # Longitudinal bars
-        member_bars = [bar for bar in result.bars if bar.member_name == geom.member_name and bar.role != "link"]
+        # Longitudinal beam bars
+        member_bars = [
+            bar
+            for bar in result.bars
+            if bar.member_name == geom.member_name
+            and bar.role in ("bottom_main", "bottom_curtailed", "top_support", "top_hanger")
+        ]
         for bar in member_bars:
             is_top = bar.role in ("top_support", "top_hanger")
             layer = "REBAR_TOP" if is_top else "REBAR_BOTTOM"

@@ -30,62 +30,65 @@ export const CuttingStockDashboard: React.FC<Props> = ({ result }) => {
 
   return (
     <div className="p-5 overflow-y-auto h-full space-y-5 bg-slate-50">
-      {/* KPI Comparison Cards */}
+      {/* 4-Metric Honest Steel Accounting Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>Standard Member-by-Member Waste</span>
+        <div className="p-4 rounded-xl bg-emerald-950 text-white border border-emerald-800 shadow-sm">
+          <div className="flex items-center justify-between text-xs text-emerald-300 font-medium">
+            <span>Material Utilization</span>
+            <PackageCheck className="w-4 h-4 text-emerald-400" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-2xl font-mono font-bold text-emerald-400">
+              {(wm.material_utilization_pct || 100 - wm.optimized_waste_pct).toFixed(1)}%
+            </span>
+            <span className="text-xs font-mono text-emerald-200">installed</span>
+          </div>
+          <div className="mt-1 text-[11px] text-emerald-300/80 font-mono">
+            {wm.total_required_weight_kg.toLocaleString()} kg net /{' '}
+            {wm.total_optimized_purchased_kg.toLocaleString()} kg bought
+          </div>
+        </div>
+
+        <div className="p-4 rounded-xl bg-white border border-sky-200 shadow-sm">
+          <div className="flex items-center justify-between text-xs text-sky-700 font-medium">
+            <span>Reusable Offcuts (≥1.0 m)</span>
+            <TrendingDown className="w-4 h-4 text-sky-500" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-2xl font-mono font-bold text-sky-700">
+              {wm.reusable_offcuts_pct.toFixed(2)}%
+            </span>
+            <span className="text-xs font-mono text-slate-500">
+              ({wm.reusable_offcuts_kg.toLocaleString()} kg)
+            </span>
+          </div>
+          <div className="mt-1 text-[11px] text-slate-500">
+            Save to Offcut Inventory for next floor
+          </div>
+        </div>
+
+        <div className="p-4 rounded-xl bg-white border border-rose-200 shadow-sm">
+          <div className="flex items-center justify-between text-xs text-rose-700 font-medium">
+            <span>Irrecoverable Scrap (&lt;1.0 m)</span>
             <Scissors className="w-4 h-4 text-rose-500" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-mono font-bold text-rose-600">
-              {wm.naive_waste_pct.toFixed(2)}%
+              {wm.true_scrap_pct.toFixed(2)}%
             </span>
             <span className="text-xs font-mono text-slate-500">
-              ({wm.naive_waste_kg.toLocaleString()} kg scrap)
+              ({wm.true_scrap_kg.toLocaleString()} kg discarded)
             </span>
           </div>
           <div className="mt-1 text-[11px] text-slate-400">
-            {wm.total_stock_bars_naive} × {result.stock_length_mm / 1000}m stock bars
-          </div>
-        </div>
-
-        <div className="p-4 rounded-xl bg-emerald-950 text-white border border-emerald-800 shadow-sm">
-          <div className="flex items-center justify-between text-xs text-emerald-300 font-medium">
-            <span>Mandrel Whole-Floor MILP Waste</span>
-            <TrendingDown className="w-4 h-4 text-emerald-400" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-mono font-bold text-emerald-400">
-              {wm.optimized_waste_pct.toFixed(2)}%
-            </span>
-            <span className="text-xs font-mono text-emerald-200">
-              ({wm.optimized_waste_kg.toLocaleString()} kg scrap)
-            </span>
-          </div>
-          <div className="mt-1 text-[11px] text-emerald-300/80">
-            {wm.total_stock_bars_optimized} × {result.stock_length_mm / 1000}m stock bars
+            vs. Standard naive waste {wm.naive_waste_pct.toFixed(1)}% ({wm.total_stock_bars_naive}→
+            {wm.total_stock_bars_optimized} bars)
           </div>
         </div>
 
         <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-sm">
           <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>Direct Steel Saved</span>
-            <PackageCheck className="w-4 h-4 text-blue-600" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-mono font-bold text-slate-900">
-              {wm.steel_saved_kg.toLocaleString()} kg
-            </span>
-          </div>
-          <div className="mt-1 text-[11px] text-emerald-700 font-medium">
-            {wm.total_stock_bars_naive - wm.total_stock_bars_optimized} fewer {result.stock_length_mm / 1000}m bars ordered
-          </div>
-        </div>
-
-        <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>Estimated Material Savings ({wm.currency})</span>
+            <span>Procurement Savings ({wm.currency})</span>
             <DollarSign className="w-4 h-4 text-amber-600" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
@@ -94,14 +97,54 @@ export const CuttingStockDashboard: React.FC<Props> = ({ result }) => {
             </span>
           </div>
           <div className="mt-1 text-[11px] text-slate-500 font-mono">
-            Total Order: <strong>{formatMoney(wm.grand_total_cost, wm.currency)}</strong>
-            {wm.vat_amount > 0 ? ` (incl. VAT)` : ''}
+            Order: <strong>{formatMoney(wm.grand_total_cost, wm.currency)}</strong> · Saves{' '}
+            {wm.steel_saved_kg.toLocaleString()} kg
           </div>
           {wm.offcuts_reused_count > 0 && (
             <div className="mt-1 text-[11px] text-emerald-700 font-semibold">
               + {wm.offcuts_reused_count} site offcuts reused ({wm.offcuts_reused_kg.toFixed(0)} kg)
             </div>
           )}
+        </div>
+      </div>
+
+      {/* Proportional Purchased Steel Balance Bar */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-3.5">
+        <div className="flex flex-wrap items-center justify-between text-xs mb-2">
+          <span className="font-bold text-slate-800">
+            Purchased Steel Mass Balance ({wm.total_optimized_purchased_kg.toLocaleString()} kg = 100%)
+          </span>
+          <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono">
+            <span className="inline-flex items-center gap-1.5 text-emerald-700">
+              <span className="w-2.5 h-2.5 rounded-sm bg-emerald-600" />
+              Installed {(wm.material_utilization_pct || 0).toFixed(1)}%
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-sky-700">
+              <span className="w-2.5 h-2.5 rounded-sm bg-sky-500" />
+              Reusable Offcuts {wm.reusable_offcuts_pct.toFixed(1)}%
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-rose-700">
+              <span className="w-2.5 h-2.5 rounded-sm bg-rose-500" />
+              True Scrap {wm.true_scrap_pct.toFixed(1)}%
+            </span>
+          </div>
+        </div>
+        <div className="w-full h-3.5 rounded-full overflow-hidden flex bg-slate-200">
+          <div
+            style={{ width: `${wm.material_utilization_pct}%` }}
+            className="bg-emerald-600 h-full"
+            title={`Installed steel: ${wm.material_utilization_pct.toFixed(2)}%`}
+          />
+          <div
+            style={{ width: `${wm.reusable_offcuts_pct}%` }}
+            className="bg-sky-500 h-full"
+            title={`Reusable offcuts (>= 1m): ${wm.reusable_offcuts_pct.toFixed(2)}%`}
+          />
+          <div
+            style={{ width: `${wm.true_scrap_pct}%` }}
+            className="bg-rose-500 h-full"
+            title={`True scrap (< 1m): ${wm.true_scrap_pct.toFixed(2)}%`}
+          />
         </div>
       </div>
 

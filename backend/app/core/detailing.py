@@ -86,6 +86,8 @@ def detail_beam_member(
                     x_start_mm=cursor_x,
                     x_end_mm=cursor_x + sup_w,
                     width_mm=sup_w,
+                    depth_mm=max(sup_w, sp.width_mm + 50.0),
+                    height_mm=params.storey_height_mm,
                 )
             )
             cursor_x += sup_w
@@ -105,6 +107,8 @@ def detail_beam_member(
                 x_start_mm=cursor_x,
                 x_end_mm=cursor_x + right_w,
                 width_mm=right_w,
+                depth_mm=max(right_w, sp.width_mm + 50.0),
+                height_mm=params.storey_height_mm,
             )
         )
         cursor_x += right_w
@@ -518,6 +522,97 @@ def detail_beam_member(
                         span_index=idx,
                     )
                 )
+
+    # 6. Supporting RC Columns (Pillars) per EN 1992-1-1 §9.5.2 & §9.5.3
+    if params.include_columns:
+        col_link_dia = max(8, min(params.link_diameter_mm, 10))
+        for sup in supports_geom:
+            col_w = sup.width_mm
+            col_d = sup.depth_mm
+            col_h = params.storey_height_mm
+            # Choose column main dia & bar count to satisfy EC2 §9.5.2 minimum reinforcement (>= 0.8% nominal)
+            col_dia = 20 if max(col_w, col_d) >= 450 else 16
+            col_count = 8 if max(col_w, col_d) >= 450 else 4
+            _, l_0_col, _ = bond_and_anchorage(
+                col_dia,
+                props,
+                is_top_bar=False,
+                beam_depth_mm=col_h,
+                as_req_mm2=1.0,
+                as_prov_mm2=1.0,
+                member=member.member_name,
+                location=f"Column {sup.label} Starters",
+                audit=audit,
+            )
+            # EC2 §9.5.3(3): s_cl,tmax = min(20*phi_min, min_dim, 400mm), tightened 0.6x in confinement zones
+            s_max_col = min(20 * col_dia, min(col_w, col_d), 400.0)
+            link_sp = int(max(100, (s_max_col // 25) * 25))
+            conf_sp = int(max(75, ((0.6 * s_max_col) // 25) * 25))
+
+            sup.main_dia_mm = col_dia
+            sup.main_count = col_count
+            sup.link_dia_mm = col_link_dia
+            sup.link_spacing_mm = link_sp
+            sup.confinement_spacing_mm = conf_sp
+            sup.starter_lap_mm = l_0_col
+
+            # Column vertical bars: full storey height + beam depth + starter lap into floor above
+            vert_len = round_up_25mm(col_h + max_depth_mm + l_0_col)
+            if vert_len <= params.stock_length_mm:
+                vert_cut = compute_cutting_length("00", {"A": vert_len}, col_dia)
+                total_v = col_count * member.quantity
+                bars.append(
+                    DetailedBar(
+                        bar_mark=next_mark(),
+                        member_name=member.member_name,
+                        location=f"Column {sup.label} Verticals + Starters",
+                        role="column_vertical",
+                        type_size=format_type_size(col_dia),
+                        diameter_mm=col_dia,
+                        shape_code="00",
+                        dimensions_mm={"A": vert_cut},
+                        cutting_length_mm=vert_cut,
+                        count_per_member=col_count,
+                        member_quantity=member.quantity,
+                        total_count=total_v,
+                        weight_kg=bar_weight_kg(col_dia, vert_cut, total_v),
+                        x_start_mm=round(sup.x_start_mm, 1),
+                        x_end_mm=round(sup.x_end_mm, 1),
+                        y_layer=0,
+                        lap_length_mm=l_0_col,
+                        anchorage_length_mm=l_0_col,
+                    )
+                )
+
+            # Column closed links (Shape 51): confinement zones (top & bottom 0.5m) + middle zone
+            conf_zone = min(600.0, col_h * 0.2)
+            mid_zone = max(0.0, col_h - 2.0 * conf_zone)
+            n_col_links = int(math.ceil(2.0 * conf_zone / conf_sp) + math.ceil(mid_zone / link_sp)) + 2
+            cl_a = int(max(100, round(col_w - 2 * params.cover_mm - col_link_dia)))
+            cl_b = int(max(100, round(col_d - 2 * params.cover_mm - col_link_dia)))
+            cl_dims = {"A": cl_a, "B": cl_b}
+            cl_cut = compute_cutting_length("51", cl_dims, col_link_dia)
+            total_cl = n_col_links * member.quantity
+            bars.append(
+                DetailedBar(
+                    bar_mark=next_mark(),
+                    member_name=member.member_name,
+                    location=f"Column {sup.label} Links ({conf_sp}/{link_sp}c/c)",
+                    role="column_link",
+                    type_size=format_type_size(col_link_dia),
+                    diameter_mm=col_link_dia,
+                    shape_code="51",
+                    dimensions_mm=cl_dims,
+                    cutting_length_mm=cl_cut,
+                    count_per_member=n_col_links,
+                    member_quantity=member.quantity,
+                    total_count=total_cl,
+                    weight_kg=bar_weight_kg(col_link_dia, cl_cut, total_cl),
+                    x_start_mm=round(sup.x_start_mm, 1),
+                    x_end_mm=round(sup.x_end_mm, 1),
+                    y_layer=0,
+                )
+            )
 
     # Assemble MemberGeometry for 2D CAD / SVG rendering
     spans_geom: list[MemberSpanGeom] = []

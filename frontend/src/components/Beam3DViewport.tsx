@@ -1,14 +1,26 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { Box, Eye, Layers, RotateCcw, Palette } from 'lucide-react';
-import type { DetailedBar, OptimizationResponse } from '../types';
+import {
+  Box,
+  Eye,
+  Layers,
+  RotateCcw,
+  Palette,
+  AlertTriangle,
+  Maximize2,
+  Minimize2,
+  Crosshair,
+} from 'lucide-react';
+import type { ClashWarning, DetailedBar, MemberGeometry, OptimizationResponse } from '../types';
 
 interface Props {
   result: OptimizationResponse;
   selectedMemberName: string;
   onSelectMemberName: (name: string) => void;
 }
+
+type ViewMode = 'frame' | 'floor' | 'member';
 
 const DIA_COLORS: Record<number, number> = {
   8: 0x10b981,
@@ -21,12 +33,14 @@ const DIA_COLORS: Record<number, number> = {
 };
 
 function getBarColor(bar: DetailedBar, mode: 'role' | 'diameter', selected: boolean): number {
-  if (selected) return 0xf59e0b;
+  if (selected) return 0xfacc15; // Yellow
   if (mode === 'diameter') return DIA_COLORS[bar.diameter_mm] ?? 0x3b82f6;
-  if (bar.role === 'top_support') return 0xe11d48;
+  if (bar.role === 'top_support') return 0xe11d48; // Red
   if (bar.role === 'top_hanger') return 0xfb7185;
   if (bar.role === 'bottom_curtailed') return 0x0284c7;
-  return 0x2563eb;
+  if (bar.role === 'column_vertical') return 0xf97316; // Orange
+  if (bar.role === 'column_link') return 0xa855f7; // Purple
+  return 0x2563eb; // Blue
 }
 
 export const Beam3DViewport: React.FC<Props> = ({
@@ -34,41 +48,96 @@ export const Beam3DViewport: React.FC<Props> = ({
   selectedMemberName,
   onSelectMemberName,
 }) => {
+  const wrapperRef = useRef<HTMLDivElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
+  const boundsRef = useRef<THREE.Box3>(new THREE.Box3());
 
+  const [viewMode, setViewMode] = useState<ViewMode>('frame');
   const [showConcrete, setShowConcrete] = useState(true);
+  const [concreteOpacity, setConcreteOpacity] = useState(18); // 0..45%
   const [showStirrups, setShowStirrups] = useState(true);
   const [showTop, setShowTop] = useState(true);
   const [showBottom, setShowBottom] = useState(true);
+  const [showColumns, setShowColumns] = useState(true);
+  const [showColLinks, setShowColLinks] = useState(true);
+  const [showFoundations, setShowFoundations] = useState(true);
+  const [showClashes, setShowClashes] = useState(true);
+  const [showGrid, setShowGrid] = useState(true);
   const [colorMode, setColorMode] = useState<'role' | 'diameter'>('role');
-  const [explode, setExplode] = useState(0); // 0..100%
+  const [explode, setExplode] = useState(0);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [selectedBar, setSelectedBar] = useState<DetailedBar | null>(null);
+  const [selectedClashId, setSelectedClashId] = useState<string | null>(null);
 
-  const geom =
+  const activeGeom =
     result.members_geometry.find((m) => m.member_name === selectedMemberName) ??
     result.members_geometry[0];
 
+  const visibleMembers: MemberGeometry[] =
+    viewMode === 'floor' ? result.members_geometry : activeGeom ? [activeGeom] : [];
+
+  const visibleClashes: ClashWarning[] =
+    viewMode === 'floor'
+      ? result.clashes
+      : result.clashes.filter((c) => c.member === activeGeom?.member_name);
+
+  const fitCameraToBounds = (preset: 'iso' | 'front' | 'section' | 'top' = 'iso') => {
+    const cam = cameraRef.current;
+    const ctrl = controlsRef.current;
+    const box = boundsRef.current;
+    if (!cam || !ctrl || box.isEmpty()) return;
+
+    const center = new THREE.Vector3();
+    const size = new THREE.Vector3();
+    box.getCenter(center);
+    box.getSize(size);
+
+    const maxDim = Math.max(size.x, size.y, size.z, 2.0);
+    const fovRad = (cam.fov * Math.PI) / 180;
+    const dist = (maxDim / (2 * Math.tan(fovRad / 2))) * 1.15;
+
+    ctrl.target.copy(center);
+    if (preset === 'iso') {
+      cam.position.set(center.x + dist * 0.58, center.y + dist * 0.34, center.z + dist * 0.68);
+    } else if (preset === 'front') {
+      cam.position.set(center.x, center.y, center.z + dist * 1.05);
+    } else if (preset === 'section') {
+      cam.position.set(box.max.x + dist * 0.65, center.y + 0.15, center.z + 0.2);
+    } else if (preset === 'top') {
+      cam.position.set(center.x, center.y + dist * 1.15, center.z + 0.01);
+    }
+    ctrl.update();
+  };
+
+  const focusOnClash = (clash: ClashWarning) => {
+    setSelectedClashId(clash.id);
+    const cam = cameraRef.current;
+    const ctrl = controlsRef.current;
+    if (!cam || !ctrl) return;
+    const memberIdx =
+      viewMode === 'floor'
+        ? Math.max(0, result.members_geometry.findIndex((m) => m.member_name === clash.member))
+        : 0;
+    const bayZ = memberIdx * 4.5;
+    const target = new THREE.Vector3(clash.x_mm / 1000, clash.y_mm / 1000, bayZ + clash.z_mm / 1000);
+    ctrl.target.copy(target);
+    cam.position.set(target.x + 1.15, target.y + 0.75, target.z + 1.25);
+    ctrl.update();
+  };
+
   useEffect(() => {
     const container = mountRef.current;
-    if (!container || !geom) return;
+    if (!container || visibleMembers.length === 0) return;
 
-    const width = container.clientWidth || 800;
-    const height = container.clientHeight || 520;
+    const width = container.clientWidth || 860;
+    const height = container.clientHeight || 540;
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0b1220);
 
-    // Scale: 1 Three.js unit = 1 meter (mm / 1000)
-    const L = geom.total_length_mm / 1000;
-    const H = geom.max_depth_mm / 1000;
-    const B = geom.width_mm / 1000;
-    const cx = L / 2;
-    const cy = H / 2;
-
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.05, 120);
-    camera.position.set(cx + L * 0.42, H + L * 0.28, L * 0.62);
+    const camera = new THREE.PerspectiveCamera(38, width / height, 0.05, 160);
     cameraRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -78,64 +147,45 @@ export const Beam3DViewport: React.FC<Props> = ({
     container.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(cx, cy, 0);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.update();
     controlsRef.current = controls;
 
     // Studio lighting
     scene.add(new THREE.AmbientLight(0xffffff, 0.72));
     const dir1 = new THREE.DirectionalLight(0xffffff, 1.0);
-    dir1.position.set(cx + 6, 10, 8);
+    dir1.position.set(14, 18, 12);
     scene.add(dir1);
     const dir2 = new THREE.DirectionalLight(0x93c5fd, 0.45);
-    dir2.position.set(cx - 6, -4, -6);
+    dir2.position.set(-10, -6, -8);
     scene.add(dir2);
-
-    // Subtle engineering floor grid
-    const grid = new THREE.GridHelper(Math.max(24, Math.ceil(L * 1.6)), 32, 0x334155, 0x1e293b);
-    grid.position.set(cx, -0.7, 0);
-    scene.add(grid);
 
     const exp = explode / 100;
     const cover = 0.035;
     const clickableMeshes: THREE.Object3D[] = [];
+    const structureGroup = new THREE.Group();
+    scene.add(structureGroup);
 
-    // 1. Transparent Concrete Beam & Support Columns
-    if (showConcrete) {
-      const concMat = new THREE.MeshStandardMaterial({
-        color: 0xcbd5e1,
-        transparent: true,
-        opacity: 0.16,
-        roughness: 0.6,
-        depthWrite: false,
-      });
-      const edgeMat = new THREE.LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.55 });
+    const concMat = new THREE.MeshStandardMaterial({
+      color: 0xcbd5e1,
+      transparent: true,
+      opacity: concreteOpacity / 100,
+      roughness: 0.55,
+      depthWrite: false,
+    });
+    const edgeMat = new THREE.LineBasicMaterial({
+      color: 0x64748b,
+      transparent: true,
+      opacity: Math.min(0.65, (concreteOpacity / 100) * 2.2 + 0.12),
+    });
+    const footMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      transparent: true,
+      opacity: Math.min(0.45, concreteOpacity / 100 + 0.14),
+      roughness: 0.7,
+      depthWrite: false,
+    });
 
-      const beamGeo = new THREE.BoxGeometry(L, H, B);
-      const beamMesh = new THREE.Mesh(beamGeo, concMat);
-      beamMesh.position.set(cx, cy, 0);
-      scene.add(beamMesh);
-      const beamEdges = new THREE.LineSegments(new THREE.EdgesGeometry(beamGeo), edgeMat);
-      beamEdges.position.copy(beamMesh.position);
-      scene.add(beamEdges);
-
-      const colH = 0.7;
-      for (const sup of geom.supports) {
-        const sw = sup.width_mm / 1000;
-        const sx = (sup.x_start_mm + sup.width_mm / 2) / 1000;
-        const colGeo = new THREE.BoxGeometry(sw, colH, B * 1.12);
-        const colMesh = new THREE.Mesh(colGeo, concMat);
-        colMesh.position.set(sx, -colH / 2 - exp * 0.25, 0);
-        scene.add(colMesh);
-        const colEdges = new THREE.LineSegments(new THREE.EdgesGeometry(colGeo), edgeMat);
-        colEdges.position.copy(colMesh.position);
-        scene.add(colEdges);
-      }
-    }
-
-    // Helper to build a horizontal cylinder segment from (x1,y,z) to (x2,y,z)
     const addRod = (
       x1: number,
       y1: number,
@@ -151,7 +201,7 @@ export const Beam3DViewport: React.FC<Props> = ({
       const end = new THREE.Vector3(x2, y2, z2);
       const len = start.distanceTo(end);
       if (len < 1e-4) return;
-      const geo = new THREE.CylinderGeometry(radius, radius, len, 10);
+      const geo = new THREE.CylinderGeometry(radius, radius, len, 8);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.copy(start).add(end).multiplyScalar(0.5);
       mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(start).normalize());
@@ -159,85 +209,256 @@ export const Beam3DViewport: React.FC<Props> = ({
         mesh.userData = { bar: barData };
         clickableMeshes.push(mesh);
       }
-      scene.add(mesh);
+      structureGroup.add(mesh);
     };
 
-    // 2. Longitudinal Rebars
-    const memberBars = result.bars.filter(
-      (b) => b.member_name === geom.member_name && b.role !== 'link'
-    );
-    for (const bar of memberBars) {
-      const isTop = bar.role === 'top_support' || bar.role === 'top_hanger';
-      if (isTop && !showTop) continue;
-      if (!isTop && !showBottom) continue;
+    const fullCols = viewMode !== 'member';
+    let lowestY = 0;
 
-      const isSel = selectedBar?.bar_mark === bar.bar_mark;
-      const radius = Math.max(0.006, (bar.diameter_mm / 2000) * 1.35);
-      const mat = new THREE.MeshStandardMaterial({
-        color: getBarColor(bar, colorMode, isSel),
-        metalness: 0.45,
-        roughness: 0.35,
-        emissive: isSel ? 0x92400e : 0x000000,
-        emissiveIntensity: isSel ? 0.5 : 0,
+    visibleMembers.forEach((geom, mIdx) => {
+      const bayZ = viewMode === 'floor' ? mIdx * 4.5 : 0;
+      const L = geom.total_length_mm / 1000;
+      const H = geom.max_depth_mm / 1000;
+      const B = geom.width_mm / 1000;
+      const cx = L / 2;
+      const cy = H / 2;
+
+      // 1. Concrete Beam
+      if (showConcrete) {
+        const beamGeo = new THREE.BoxGeometry(L, H, B);
+        const beamMesh = new THREE.Mesh(beamGeo, concMat);
+        beamMesh.position.set(cx, cy, bayZ);
+        structureGroup.add(beamMesh);
+        const beamEdges = new THREE.LineSegments(new THREE.EdgesGeometry(beamGeo), edgeMat);
+        beamEdges.position.copy(beamMesh.position);
+        structureGroup.add(beamEdges);
+      }
+
+      // 2. Structural Columns (Pillars) + Vertical Bars + Column Links + Foundations
+      const colVertBars = result.bars.filter(
+        (b) => b.member_name === geom.member_name && b.role === 'column_vertical'
+      );
+      const colLinkBars = result.bars.filter(
+        (b) => b.member_name === geom.member_name && b.role === 'column_link'
+      );
+
+      geom.supports.forEach((sup, sIdx) => {
+        const sw = sup.width_mm / 1000;
+        const sd = (sup.depth_mm || Math.max(sup.width_mm, geom.width_mm + 50)) / 1000;
+        const colH = fullCols ? (sup.height_mm || 3200) / 1000 : 0.7;
+        const sx = (sup.x_start_mm + sup.width_mm / 2) / 1000;
+        const colBotY = -colH - exp * 0.35;
+        lowestY = Math.min(lowestY, colBotY - (fullCols && showFoundations ? 0.35 : 0));
+
+        if (showConcrete && (showColumns || !fullCols)) {
+          const colGeo = new THREE.BoxGeometry(sw, colH, sd);
+          const colMesh = new THREE.Mesh(colGeo, concMat);
+          colMesh.position.set(sx, colBotY + colH / 2, bayZ);
+          structureGroup.add(colMesh);
+          const colEdges = new THREE.LineSegments(new THREE.EdgesGeometry(colGeo), edgeMat);
+          colEdges.position.copy(colMesh.position);
+          structureGroup.add(colEdges);
+        }
+
+        // Pad Foundation at column base in Frame & Floor modes
+        if (fullCols && showFoundations && showConcrete) {
+          const fw = Math.max(1.1, sw * 3.0);
+          const fd = Math.max(1.1, sd * 3.0);
+          const fh = 0.35;
+          const footGeo = new THREE.BoxGeometry(fw, fh, fd);
+          const footMesh = new THREE.Mesh(footGeo, footMat);
+          footMesh.position.set(sx, colBotY - fh / 2, bayZ);
+          structureGroup.add(footMesh);
+          const footEdges = new THREE.LineSegments(new THREE.EdgesGeometry(footGeo), edgeMat);
+          footEdges.position.copy(footMesh.position);
+          structureGroup.add(footEdges);
+        }
+
+        // Full Reinforced Column Cage (Orange verticals + Purple links + Starters projecting above)
+        if (fullCols && showColumns) {
+          const vBarMeta = colVertBars[sIdx];
+          const isSelV = !!vBarMeta && selectedBar?.bar_mark === vBarMeta.bar_mark;
+          const vMat = new THREE.MeshStandardMaterial({
+            color: isSelV ? 0xfacc15 : colorMode === 'diameter' ? (DIA_COLORS[sup.main_dia_mm] ?? 0xf97316) : 0xf97316,
+            metalness: 0.45,
+            roughness: 0.35,
+          });
+          const vRad = Math.max(0.007, (sup.main_dia_mm / 2000) * 1.35);
+          const starterTopY = H + (sup.starter_lap_mm || 700) / 1000;
+          const dx = Math.max(0.04, sw / 2 - cover - 0.015);
+          const dz = Math.max(0.04, sd / 2 - cover - 0.015);
+
+          // 4 corner bars (plus 4 mid-face bars if main_count >= 8)
+          const offsets: [number, number][] = [
+            [-dx, -dz],
+            [dx, -dz],
+            [dx, dz],
+            [-dx, dz],
+          ];
+          if ((sup.main_count || 4) >= 8) {
+            offsets.push([0, -dz], [0, dz], [-dx, 0], [dx, 0]);
+          }
+          for (const [ox, oz] of offsets) {
+            addRod(sx + ox, colBotY + 0.05, bayZ + oz, sx + ox, starterTopY, bayZ + oz, vRad, vMat, vBarMeta);
+            // Foundation starter L-foot at base
+            if (showFoundations) {
+              const dirX = ox >= 0 ? 1 : -1;
+              addRod(sx + ox, colBotY + 0.05, bayZ + oz, sx + ox + dirX * 0.28, colBotY + 0.05, bayZ + oz, vRad, vMat, vBarMeta);
+            }
+          }
+
+          // Column Closed Links (Purple) — tighter confinement zones at top & bottom of column
+          if (showColLinks) {
+            const lBarMeta = colLinkBars[sIdx];
+            const lMat = new THREE.MeshStandardMaterial({
+              color: 0xa855f7,
+              metalness: 0.35,
+              roughness: 0.45,
+            });
+            const rLink = 0.005;
+            const lx1 = sx - (sw / 2 - cover);
+            const lx2 = sx + (sw / 2 - cover);
+            const lz1 = bayZ - (sd / 2 - cover);
+            const lz2 = bayZ + (sd / 2 - cover);
+
+            const spMid = Math.max(0.12, (sup.link_spacing_mm || 200) / 1000);
+            const spConf = Math.max(0.075, (sup.confinement_spacing_mm || 125) / 1000);
+            const confLen = Math.min(0.6, colH * 0.2);
+
+            let y = colBotY + 0.08;
+            while (y < -0.04) {
+              addRod(lx1, y, lz1, lx2, y, lz1, rLink, lMat, lBarMeta);
+              addRod(lx2, y, lz1, lx2, y, lz2, rLink, lMat, lBarMeta);
+              addRod(lx2, y, lz2, lx1, y, lz2, rLink, lMat, lBarMeta);
+              addRod(lx1, y, lz2, lx1, y, lz1, rLink, lMat, lBarMeta);
+              const inConf = y < colBotY + confLen || y > -confLen;
+              y += inConf ? spConf : spMid;
+            }
+          }
+        }
       });
 
-      const x1 = bar.x_start_mm / 1000;
-      const x2 = bar.x_end_mm / 1000;
-      const baseY = isTop
-        ? H - cover - 0.014 - bar.y_layer * 0.04 + exp * 0.42
-        : cover + 0.014 + bar.y_layer * 0.04 - exp * 0.42;
-      const bobDir = isTop ? -1 : 1;
-      const bobLen = Math.min(H - 2 * cover - 0.04, (bar.dimensions_mm.B ?? 220) / 1000);
+      // 3. Beam Longitudinal Bars
+      const beamBars = result.bars.filter(
+        (b) =>
+          b.member_name === geom.member_name &&
+          (b.role === 'bottom_main' ||
+            b.role === 'bottom_curtailed' ||
+            b.role === 'top_support' ||
+            b.role === 'top_hanger')
+      );
 
-      const n = Math.max(1, Math.min(bar.count_per_member, 6));
-      const usableZ = Math.max(0.06, B - 2 * cover - 0.025);
-      for (let i = 0; i < n; i++) {
-        const frac = n === 1 ? 0.5 : i / (n - 1);
-        const z = -usableZ / 2 + frac * usableZ;
-        addRod(x1, baseY, z, x2, baseY, z, radius, mat, bar);
+      for (const bar of beamBars) {
+        const isTop = bar.role === 'top_support' || bar.role === 'top_hanger';
+        if (isTop && !showTop) continue;
+        if (!isTop && !showBottom) continue;
 
-        // 90-degree anchorage bobs for Shape 11 / 21
-        if (bar.shape_code === '11') {
-          if (bar.x_start_mm < 550) {
+        const isSel = selectedBar?.bar_mark === bar.bar_mark;
+        const radius = Math.max(0.006, (bar.diameter_mm / 2000) * 1.35);
+        const mat = new THREE.MeshStandardMaterial({
+          color: getBarColor(bar, colorMode, isSel),
+          metalness: 0.45,
+          roughness: 0.35,
+          emissive: isSel ? 0x92400e : 0x000000,
+          emissiveIntensity: isSel ? 0.5 : 0,
+        });
+
+        const x1 = bar.x_start_mm / 1000;
+        const x2 = bar.x_end_mm / 1000;
+        const baseY = isTop
+          ? H - cover - 0.014 - bar.y_layer * 0.04 + exp * 0.45
+          : cover + 0.014 + bar.y_layer * 0.04 - exp * 0.45;
+        const bobDir = isTop ? -1 : 1;
+        const bobLen = Math.min(H - 2 * cover - 0.04, (bar.dimensions_mm.B ?? 220) / 1000);
+
+        const n = Math.max(1, Math.min(bar.count_per_member, 6));
+        const usableZ = Math.max(0.06, B - 2 * cover - 0.025);
+        for (let i = 0; i < n; i++) {
+          const frac = n === 1 ? 0.5 : i / (n - 1);
+          const z = bayZ - usableZ / 2 + frac * usableZ;
+          addRod(x1, baseY, z, x2, baseY, z, radius, mat, bar);
+
+          if (bar.shape_code === '11') {
+            if (bar.x_start_mm < 550) {
+              addRod(x1, baseY, z, x1, baseY + bobDir * bobLen, z, radius, mat, bar);
+            } else {
+              addRod(x2, baseY, z, x2, baseY + bobDir * bobLen, z, radius, mat, bar);
+            }
+          } else if (bar.shape_code === '21') {
             addRod(x1, baseY, z, x1, baseY + bobDir * bobLen, z, radius, mat, bar);
-          } else {
             addRod(x2, baseY, z, x2, baseY + bobDir * bobLen, z, radius, mat, bar);
           }
-        } else if (bar.shape_code === '21') {
-          addRod(x1, baseY, z, x1, baseY + bobDir * bobLen, z, radius, mat, bar);
-          addRod(x2, baseY, z, x2, baseY + bobDir * bobLen, z, radius, mat, bar);
         }
+      }
+
+      // 4. Beam Stirrups (Green)
+      if (showStirrups) {
+        const memberZones = result.stirrup_zones.filter((z) => z.member_name === geom.member_name);
+        const linkMat = new THREE.MeshStandardMaterial({
+          color: 0x10b981,
+          metalness: 0.35,
+          roughness: 0.45,
+        });
+        const yBot = cover;
+        const yTop = H - cover;
+        const zMin = bayZ - (B / 2 - cover);
+        const zMax = bayZ + (B / 2 - cover);
+        const rLink = 0.005;
+
+        for (const zone of memberZones) {
+          const spM = Math.max(0.075, zone.spacing_mm / 1000);
+          const xStart = zone.x_start_mm / 1000;
+          const xEnd = zone.x_end_mm / 1000;
+          const step = L > 22 || viewMode === 'floor' ? Math.max(spM, 0.25) : spM;
+          for (let x = xStart + step / 2; x < xEnd; x += step) {
+            addRod(x, yBot, zMin, x, yTop, zMin, rLink, linkMat);
+            addRod(x, yBot, zMax, x, yTop, zMax, rLink, linkMat);
+            addRod(x, yBot, zMin, x, yBot, zMax, rLink, linkMat);
+            addRod(x, yTop, zMin, x, yTop, zMax, rLink, linkMat);
+          }
+        }
+      }
+    });
+
+    // 5. Clash Markers (Glowing spheres at detected 3D joint intersections/congestion)
+    if (showClashes && visibleClashes.length > 0) {
+      for (const cl of visibleClashes) {
+        const mIdx =
+          viewMode === 'floor'
+            ? Math.max(0, result.members_geometry.findIndex((m) => m.member_name === cl.member))
+            : 0;
+        const bayZ = mIdx * 4.5;
+        const isSel = selectedClashId === cl.id;
+        const col = cl.severity === 'CRITICAL' ? 0xef4444 : cl.severity === 'WARNING' ? 0xf59e0b : 0x38bdf8;
+        const sGeo = new THREE.SphereGeometry(isSel ? 0.14 : 0.095, 16, 16);
+        const sMat = new THREE.MeshBasicMaterial({
+          color: col,
+          transparent: true,
+          opacity: isSel ? 0.92 : 0.72,
+        });
+        const sphere = new THREE.Mesh(sGeo, sMat);
+        sphere.position.set(cl.x_mm / 1000, cl.y_mm / 1000, bayZ + cl.z_mm / 1000);
+        structureGroup.add(sphere);
       }
     }
 
-    // 3. Closed 3D Stirrup Links
-    if (showStirrups) {
-      const memberZones = result.stirrup_zones.filter((z) => z.member_name === geom.member_name);
-      const linkMat = new THREE.MeshStandardMaterial({
-        color: 0x10b981,
-        metalness: 0.35,
-        roughness: 0.45,
-      });
-      const yBot = cover;
-      const yTop = H - cover;
-      const zMin = -(B / 2 - cover);
-      const zMax = B / 2 - cover;
-      const rLink = 0.0055;
+    // Compute exact bounding box & place structural grid cleanly beneath
+    const box = new THREE.Box3().setFromObject(structureGroup);
+    boundsRef.current = box;
 
-      for (const zone of memberZones) {
-        const spM = Math.max(0.075, zone.spacing_mm / 1000);
-        const xStart = zone.x_start_mm / 1000;
-        const xEnd = zone.x_end_mm / 1000;
-        // Cap stirrup density slightly only for giant 8-span beams so 60fps stays effortless
-        const step = L > 22 ? Math.max(spM, 0.25) : spM;
-        for (let x = xStart + step / 2; x < xEnd; x += step) {
-          addRod(x, yBot, zMin, x, yTop, zMin, rLink, linkMat);
-          addRod(x, yBot, zMax, x, yTop, zMax, rLink, linkMat);
-          addRod(x, yBot, zMin, x, yBot, zMax, rLink, linkMat);
-          addRod(x, yTop, zMin, x, yTop, zMax, rLink, linkMat);
-        }
-      }
+    if (showGrid && !box.isEmpty()) {
+      const center = new THREE.Vector3();
+      const size = new THREE.Vector3();
+      box.getCenter(center);
+      box.getSize(size);
+      const gridSize = Math.max(16, Math.ceil(Math.max(size.x, size.z) * 1.5));
+      const grid = new THREE.GridHelper(gridSize, Math.min(40, gridSize * 2), 0x334155, 0x1e293b);
+      grid.position.set(center.x, Math.min(lowestY, box.min.y) - 0.02, center.z);
+      scene.add(grid);
     }
+
+    // Auto bounding-box camera fit (eliminates wasted whitespace!)
+    fitCameraToBounds('iso');
 
     // Click Raycaster for individual bar selection
     const raycaster = new THREE.Raycaster();
@@ -275,8 +496,8 @@ export const Beam3DViewport: React.FC<Props> = ({
 
     const onResize = () => {
       if (!container) return;
-      const w = container.clientWidth || 800;
-      const h = container.clientHeight || 520;
+      const w = container.clientWidth || 860;
+      const h = container.clientHeight || 540;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -291,104 +512,105 @@ export const Beam3DViewport: React.FC<Props> = ({
       controls.dispose();
       renderer.dispose();
     };
-  }, [geom, result, showConcrete, showStirrups, showTop, showBottom, colorMode, explode, selectedBar]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    viewMode,
+    activeGeom,
+    result,
+    showConcrete,
+    concreteOpacity,
+    showStirrups,
+    showTop,
+    showBottom,
+    showColumns,
+    showColLinks,
+    showFoundations,
+    showClashes,
+    showGrid,
+    colorMode,
+    explode,
+    selectedBar,
+    selectedClashId,
+  ]);
 
-  if (!geom) return null;
+  if (!activeGeom) return null;
 
-  const setCameraPreset = (preset: 'iso' | 'front' | 'section' | 'top') => {
-    const cam = cameraRef.current;
-    const ctrl = controlsRef.current;
-    if (!cam || !ctrl) return;
-    const L = geom.total_length_mm / 1000;
-    const H = geom.max_depth_mm / 1000;
-    const cx = L / 2;
-    const cy = H / 2;
-    ctrl.target.set(cx, cy, 0);
-    if (preset === 'iso') cam.position.set(cx + L * 0.42, H + L * 0.28, L * 0.62);
-    if (preset === 'front') cam.position.set(cx, cy, L * 0.92);
-    if (preset === 'section') cam.position.set(L + 1.8, cy + 0.2, 0.2);
-    if (preset === 'top') cam.position.set(cx, L * 0.95, 0.01);
-    ctrl.update();
+  const toggleFullscreen = () => {
+    if (!wrapperRef.current) return;
+    if (!document.fullscreenElement) {
+      wrapperRef.current.requestFullscreen?.().then(() => setIsFullscreen(true)).catch(() => {});
+    } else {
+      document.exitFullscreen?.().then(() => setIsFullscreen(false)).catch(() => {});
+    }
   };
 
   return (
-    <div className="flex flex-col h-full bg-slate-950 text-white">
-      {/* 3D Controls Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-slate-900 border-b border-slate-800 text-xs">
-        <div className="flex items-center gap-1.5">
-          <Box className="w-4 h-4 text-orange-400" />
-          <span className="font-semibold text-slate-300 mr-1">3D Cage:</span>
-          {result.members_geometry.map((m) => (
-            <button
-              key={m.member_name}
-              type="button"
-              onClick={() => {
-                onSelectMemberName(m.member_name);
-                setSelectedBar(null);
-              }}
-              className={`px-2 py-0.5 rounded font-mono font-semibold border transition ${
-                m.member_name === geom.member_name
-                  ? 'bg-orange-500 text-white border-orange-500'
-                  : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
-              }`}
-            >
-              {m.member_name}
-            </button>
-          ))}
-        </div>
-
+    <div ref={wrapperRef} className="flex flex-col h-full bg-slate-950 text-white">
+      {/* Row 1: View Mode Switcher + Member Selector + Camera Presets */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-900 border-b border-slate-800 text-xs">
         <div className="flex flex-wrap items-center gap-2">
-          {/* Layer Toggles */}
-          {(
-            [
-              ['Concrete', showConcrete, setShowConcrete],
-              ['Stirrups', showStirrups, setShowStirrups],
-              ['Top', showTop, setShowTop],
-              ['Bottom', showBottom, setShowBottom],
-            ] as const
-          ).map(([label, active, setter]) => (
-            <button
-              key={label}
-              type="button"
-              onClick={() => setter((v) => !v)}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] transition ${
-                active
-                  ? 'bg-slate-800 text-emerald-300 border-emerald-500/40'
-                  : 'bg-slate-900 text-slate-500 border-slate-800'
-              }`}
-            >
-              <Eye className="w-3 h-3" /> {label}
-            </button>
-          ))}
-
-          {/* Color mode */}
-          <button
-            type="button"
-            onClick={() => setColorMode((m) => (m === 'role' ? 'diameter' : 'role'))}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-700 bg-slate-800 hover:bg-slate-700 text-[11px] text-amber-300"
-          >
-            <Palette className="w-3 h-3" /> {colorMode === 'role' ? 'By Role' : 'By Diameter'}
-          </button>
-
-          {/* Explode slider */}
-          <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-slate-800 border border-slate-700 text-[11px]">
-            <Layers className="w-3 h-3 text-sky-400" />
-            <span>Explode</span>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={explode}
-              onChange={(e) => setExplode(Number(e.target.value))}
-              className="w-16 accent-orange-500"
-            />
-          </label>
-
-          {/* Camera Views */}
-          <div className="inline-flex rounded border border-slate-700 overflow-hidden text-[11px]">
+          <div className="inline-flex rounded-lg border border-slate-700 overflow-hidden text-[11px] font-semibold">
             {(
               [
-                ['iso', '3D'],
+                ['frame', 'Structural Frame'],
+                ['floor', 'Entire Floor'],
+                ['member', 'Member Only'],
+              ] as const
+            ).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => {
+                  setViewMode(k);
+                  setSelectedClashId(null);
+                }}
+                className={`px-2.5 py-1 transition ${
+                  viewMode === k
+                    ? 'bg-orange-500 text-white'
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+
+          {viewMode !== 'floor' && (
+            <div className="flex items-center gap-1">
+              {result.members_geometry.map((m) => (
+                <button
+                  key={m.member_name}
+                  type="button"
+                  onClick={() => {
+                    onSelectMemberName(m.member_name);
+                    setSelectedBar(null);
+                  }}
+                  className={`px-2 py-0.5 rounded font-mono font-semibold border text-[11px] ${
+                    m.member_name === activeGeom.member_name
+                      ? 'bg-slate-100 text-slate-950 border-white'
+                      : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+                  }`}
+                >
+                  {m.member_name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <button
+            type="button"
+            onClick={() => fitCameraToBounds('iso')}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300"
+            title="Auto-fit camera to visible structure"
+          >
+            <Crosshair className="w-3 h-3" /> Fit View
+          </button>
+          <div className="inline-flex rounded border border-slate-700 overflow-hidden">
+            {(
+              [
+                ['iso', 'Iso'],
                 ['front', 'Front'],
                 ['section', 'Section'],
                 ['top', 'Top'],
@@ -397,7 +619,7 @@ export const Beam3DViewport: React.FC<Props> = ({
               <button
                 key={k}
                 type="button"
-                onClick={() => setCameraPreset(k)}
+                onClick={() => fitCameraToBounds(k)}
                 className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 border-r border-slate-700 last:border-r-0"
               >
                 {lbl}
@@ -406,45 +628,150 @@ export const Beam3DViewport: React.FC<Props> = ({
           </div>
           <button
             type="button"
-            onClick={() => {
-              setExplode(0);
-              setCameraPreset('iso');
-            }}
-            className="p-1 rounded border border-slate-700 bg-slate-800 hover:bg-slate-700"
-            title="Reset view"
+            onClick={() => setColorMode((m) => (m === 'role' ? 'diameter' : 'role'))}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-700 bg-slate-800 hover:bg-slate-700 text-amber-300"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
+            <Palette className="w-3 h-3" /> {colorMode === 'role' ? 'By Role' : 'By Dia'}
+          </button>
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            className="p-1.5 rounded border border-slate-700 bg-slate-800 hover:bg-slate-700"
+            title="Toggle fullscreen"
+          >
+            {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
           </button>
         </div>
       </div>
 
-      {/* Three.js Canvas Container */}
+      {/* Row 2: Layer Toggles + X-Ray & Explode Sliders */}
+      <div className="flex flex-wrap items-center gap-1.5 px-3 py-1.5 bg-slate-900/80 border-b border-slate-800 text-[11px]">
+        {(
+          [
+            ['Concrete', showConcrete, setShowConcrete, 'text-slate-200'],
+            ['Top', showTop, setShowTop, 'text-rose-400'],
+            ['Bottom', showBottom, setShowBottom, 'text-blue-400'],
+            ['Stirrups', showStirrups, setShowStirrups, 'text-emerald-400'],
+            ['Columns', showColumns, setShowColumns, 'text-orange-400'],
+            ['Col Links', showColLinks, setShowColLinks, 'text-purple-400'],
+            ['Footings', showFoundations, setShowFoundations, 'text-slate-300'],
+            ['Clashes', showClashes, setShowClashes, 'text-rose-400'],
+            ['Grid', showGrid, setShowGrid, 'text-slate-300'],
+          ] as const
+        ).map(([label, active, setter, colorCls]) => (
+          <button
+            key={label}
+            type="button"
+            onClick={() => setter((v) => !v)}
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border transition ${
+              active
+                ? `bg-slate-800 ${colorCls} border-slate-600`
+                : 'bg-slate-950 text-slate-600 border-slate-800'
+            }`}
+          >
+            <Eye className="w-3 h-3" /> {label}
+          </button>
+        ))}
+
+        <div className="ml-auto flex items-center gap-3">
+          <label className="inline-flex items-center gap-1.5 text-slate-300">
+            <Box className="w-3 h-3 text-slate-400" />
+            <span>X-Ray</span>
+            <input
+              type="range"
+              min={0}
+              max={45}
+              value={concreteOpacity}
+              onChange={(e) => setConcreteOpacity(Number(e.target.value))}
+              className="w-14 accent-sky-400"
+            />
+          </label>
+          <label className="inline-flex items-center gap-1.5 text-slate-300">
+            <Layers className="w-3 h-3 text-sky-400" />
+            <span>Explode</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={explode}
+              onChange={(e) => setExplode(Number(e.target.value))}
+              className="w-14 accent-orange-500"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              setExplode(0);
+              setConcreteOpacity(18);
+              setSelectedClashId(null);
+              fitCameraToBounds('iso');
+            }}
+            className="p-1 rounded border border-slate-700 bg-slate-800 hover:bg-slate-700"
+            title="Reset sliders & view"
+          >
+            <RotateCcw className="w-3 h-3" />
+          </button>
+        </div>
+      </div>
+
+      {/* 3D Canvas + Clash Warning Panel + Selected Bar HUD */}
       <div className="relative flex-1 min-h-0">
         <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
-        {/* Subtle HUD hint */}
-        <div className="absolute top-3 left-3 px-2.5 py-1 rounded bg-slate-900/80 border border-slate-700/70 text-[11px] font-mono text-slate-300 pointer-events-none">
-          Drag to orbit · Scroll to zoom · Right-drag to pan · Click any rebar rod to inspect
+        {/* Color Role Legend */}
+        <div className="absolute top-3 left-3 px-2.5 py-1.5 rounded-lg bg-slate-900/85 border border-slate-700/70 flex flex-wrap items-center gap-3 text-[10px] font-mono text-slate-300 pointer-events-none">
+          <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-rose-500" /> Top</span>
+          <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-blue-500" /> Bottom</span>
+          <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500" /> Stirrups</span>
+          <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-orange-500" /> Col Bars</span>
+          <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-purple-500" /> Col Links</span>
         </div>
 
-        {/* Diameter Legend when in diameter color mode */}
-        {colorMode === 'diameter' && (
-          <div className="absolute top-3 right-3 p-2 rounded bg-slate-900/85 border border-slate-700/80 flex items-center gap-2 text-[10px] font-mono">
-            {[10, 12, 16, 20, 25, 32].map((d) => (
-              <span key={d} className="inline-flex items-center gap-1">
-                <span
-                  className="w-2.5 h-2.5 rounded-full"
-                  style={{ backgroundColor: `#${DIA_COLORS[d].toString(16).padStart(6, '0')}` }}
-                />
-                H{d}
+        {/* 3D Reinforcement Clash Warnings Drawer */}
+        {showClashes && visibleClashes.length > 0 && (
+          <div className="absolute top-3 right-3 w-72 max-h-60 overflow-y-auto rounded-xl bg-slate-900/92 border border-rose-500/40 shadow-xl backdrop-blur p-2.5 space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-bold text-rose-300 px-1">
+              <span className="inline-flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
+                3D Joint Clashes & Checks ({visibleClashes.length})
               </span>
+            </div>
+            {visibleClashes.map((cl) => (
+              <button
+                key={cl.id}
+                type="button"
+                onClick={() => focusOnClash(cl)}
+                className={`w-full text-left p-2 rounded-lg border text-[11px] transition ${
+                  selectedClashId === cl.id
+                    ? 'bg-rose-950/90 border-rose-400'
+                    : 'bg-slate-800/80 border-slate-700 hover:border-amber-400'
+                }`}
+              >
+                <div className="flex items-center justify-between font-mono font-bold">
+                  <span
+                    className={
+                      cl.severity === 'CRITICAL'
+                        ? 'text-rose-400'
+                        : cl.severity === 'WARNING'
+                        ? 'text-amber-400'
+                        : 'text-sky-300'
+                    }
+                  >
+                    {cl.severity} · {cl.location}
+                  </span>
+                </div>
+                <div className="text-slate-200 mt-0.5 leading-snug">{cl.issue}</div>
+                <div className="text-slate-400 text-[10px] mt-0.5 leading-snug">
+                  Fix: {cl.recommendation}
+                </div>
+              </button>
             ))}
           </div>
         )}
 
-        {/* Selected 3D Bar Inspector Overlay */}
+        {/* Selected 3D Bar Inspector */}
         {selectedBar && (
-          <div className="absolute bottom-4 left-4 right-4 p-3.5 rounded-xl bg-slate-900/95 border border-amber-500/50 shadow-2xl flex flex-wrap items-center justify-between gap-4 backdrop-blur">
+          <div className="absolute bottom-3 left-3 right-3 p-3 rounded-xl bg-slate-900/95 border border-amber-500/50 shadow-2xl flex flex-wrap items-center justify-between gap-4 backdrop-blur">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-lg bg-amber-500/20 border border-amber-400/50 flex items-center justify-center font-mono font-bold text-amber-300">
                 {selectedBar.bar_mark}
@@ -455,23 +782,25 @@ export const Beam3DViewport: React.FC<Props> = ({
                 </div>
                 <div className="text-[11px] font-mono text-slate-300">
                   {selectedBar.count_per_member}
-                  {selectedBar.type_size} × {selectedBar.member_quantity} beams ={' '}
+                  {selectedBar.type_size} × {selectedBar.member_quantity} ={' '}
                   <span className="text-amber-300 font-bold">{selectedBar.total_count} bars</span>
                 </div>
               </div>
             </div>
             <div className="flex flex-wrap gap-5 text-xs font-mono">
               <div>
-                <div className="text-[10px] text-slate-400">BS 8666 Shape</div>
-                <div className="font-bold">Code {selectedBar.shape_code}</div>
+                <div className="text-[10px] text-slate-400">BS 8666</div>
+                <div className="font-bold">Shape {selectedBar.shape_code}</div>
               </div>
               <div>
-                <div className="text-[10px] text-slate-400">Cutting Length</div>
+                <div className="text-[10px] text-slate-400">Cut Length</div>
                 <div className="font-bold text-emerald-400">{selectedBar.cutting_length_mm} mm</div>
               </div>
               <div>
-                <div className="text-[10px] text-slate-400">Anchorage l_bd</div>
-                <div className="font-bold text-sky-300">{selectedBar.anchorage_length_mm} mm</div>
+                <div className="text-[10px] text-slate-400">Lap / Anch</div>
+                <div className="font-bold text-sky-300">
+                  {selectedBar.lap_length_mm || selectedBar.anchorage_length_mm} mm
+                </div>
               </div>
               <div>
                 <div className="text-[10px] text-slate-400">Weight</div>

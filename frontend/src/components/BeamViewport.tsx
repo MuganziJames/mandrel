@@ -24,7 +24,12 @@ export const BeamViewport: React.FC<Props> = ({
   if (!geom) return null;
 
   const memberBars = result.bars.filter(
-    (b) => b.member_name === geom.member_name && b.role !== 'link'
+    (b) =>
+      b.member_name === geom.member_name &&
+      (b.role === 'bottom_main' ||
+        b.role === 'bottom_curtailed' ||
+        b.role === 'top_support' ||
+        b.role === 'top_hanger')
   );
   const memberLinks = result.bars.filter(
     (b) => b.member_name === geom.member_name && b.role === 'link'

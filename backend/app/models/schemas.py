@@ -47,6 +47,8 @@ class DesignParameters(BaseModel):
         description="Allowed main bar diameters (mm)",
     )
     link_diameter_mm: int = Field(10, ge=8, le=16, description="Shear link diameter (mm)")
+    storey_height_mm: float = Field(3200.0, ge=2200.0, le=7000.0, description="Floor-to-floor column height (mm)")
+    include_columns: bool = Field(True, description="Detail supporting RC columns (pillars) with beams")
     currency: Literal["USD", "KES", "EUR"] = Field("USD", description="Display and costing currency")
     steel_price_per_tonne: float = Field(950.0, ge=50.0, le=500000.0, description="Reference rebar price per tonne in selected currency")
     fabrication_cost_per_tonne: float = Field(0.0, ge=0.0, le=200000.0, description="Optional cut-and-bend charge per tonne")
@@ -87,7 +89,15 @@ class DetailedBar(BaseModel):
     bar_mark: str
     member_name: str
     location: str
-    role: Literal["bottom_main", "bottom_curtailed", "top_support", "top_hanger", "link"]
+    role: Literal[
+        "bottom_main",
+        "bottom_curtailed",
+        "top_support",
+        "top_hanger",
+        "link",
+        "column_vertical",
+        "column_link",
+    ]
     type_size: str
     diameter_mm: int
     shape_code: str
@@ -167,6 +177,12 @@ class WasteMetrics(BaseModel):
     naive_waste_kg: float
     optimized_waste_pct: float
     naive_waste_pct: float
+    # 4-metric honest steel accounting
+    material_utilization_pct: float = 0.0
+    reusable_offcuts_kg: float = 0.0
+    reusable_offcuts_pct: float = 0.0
+    true_scrap_kg: float = 0.0
+    true_scrap_pct: float = 0.0
     steel_saved_kg: float
     cost_saved_usd: float
     currency: str = "USD"
@@ -187,6 +203,26 @@ class MemberSupportGeom(BaseModel):
     x_start_mm: float
     x_end_mm: float
     width_mm: float
+    depth_mm: float = 400.0
+    height_mm: float = 3200.0
+    main_dia_mm: int = 16
+    main_count: int = 4
+    link_dia_mm: int = 8
+    link_spacing_mm: int = 200
+    confinement_spacing_mm: int = 125
+    starter_lap_mm: int = 700
+
+
+class ClashWarning(BaseModel):
+    id: str
+    severity: Literal["CRITICAL", "WARNING", "REVIEW"]
+    member: str
+    location: str
+    x_mm: float
+    y_mm: float
+    z_mm: float = 0.0
+    issue: str
+    recommendation: str
 
 
 class MemberSpanGeom(BaseModel):
@@ -227,6 +263,7 @@ class OptimizationResponse(BaseModel):
     reusable_offcuts: list[ReusableOffcutCandidate] = Field(default_factory=list)
     waste_metrics: WasteMetrics
     eurocode_audit: list[AuditRecord]
+    clashes: list[ClashWarning] = Field(default_factory=list)
     summary_passed: bool
 
 

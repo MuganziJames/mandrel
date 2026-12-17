@@ -377,14 +377,27 @@ def optimize_cutting_stock(
         total_opt_bars += opt_stocks
         total_naive_bars += naive_stocks
 
-    # Waste across newly bought stock bars
+    # Waste across newly bought stock bars — separated into reusable offcuts (>=1000mm) vs true scrap (<1000mm)
     total_fresh_used_kg = sum(
         unit_weight_kg_per_m(p.diameter_mm) * (p.used_mm * p.repeat_count / 1000.0) for p in all_patterns
+    )
+    reusable_offcuts_kg = sum(
+        unit_weight_kg_per_m(p.diameter_mm) * (p.waste_mm * p.repeat_count / 1000.0)
+        for p in all_patterns
+        if p.waste_mm >= 1000
+    )
+    true_scrap_kg = sum(
+        unit_weight_kg_per_m(p.diameter_mm) * (p.waste_mm * p.repeat_count / 1000.0)
+        for p in all_patterns
+        if 0 < p.waste_mm < 1000
     )
     opt_waste_kg = max(0.0, total_opt_kg - total_fresh_used_kg)
     naive_waste_kg = max(0.0, total_naive_kg - total_req_kg)
     opt_waste_pct = (opt_waste_kg / total_opt_kg * 100.0) if total_opt_kg > 0 else 0.0
     naive_waste_pct = (naive_waste_kg / total_naive_kg * 100.0) if total_naive_kg > 0 else 0.0
+    material_utilization_pct = (total_fresh_used_kg / total_opt_kg * 100.0) if total_opt_kg > 0 else 100.0
+    reusable_offcuts_pct = (reusable_offcuts_kg / total_opt_kg * 100.0) if total_opt_kg > 0 else 0.0
+    true_scrap_pct = (true_scrap_kg / total_opt_kg * 100.0) if total_opt_kg > 0 else 0.0
     steel_saved_kg = max(0.0, total_naive_kg - total_opt_kg)
 
     purchased_tonnes = total_opt_kg / 1000.0
@@ -407,6 +420,11 @@ def optimize_cutting_stock(
         naive_waste_kg=round(naive_waste_kg, 1),
         optimized_waste_pct=round(opt_waste_pct, 2),
         naive_waste_pct=round(naive_waste_pct, 2),
+        material_utilization_pct=round(material_utilization_pct, 2),
+        reusable_offcuts_kg=round(reusable_offcuts_kg, 1),
+        reusable_offcuts_pct=round(reusable_offcuts_pct, 2),
+        true_scrap_kg=round(true_scrap_kg, 1),
+        true_scrap_pct=round(true_scrap_pct, 2),
         steel_saved_kg=round(steel_saved_kg, 1),
         cost_saved_usd=round(cost_saved_usd, 2),
         currency=currency,

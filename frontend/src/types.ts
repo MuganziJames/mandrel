@@ -30,6 +30,8 @@ export interface DesignParameters {
   stock_length_mm: number;
   preferred_main_diameters: number[];
   link_diameter_mm: number;
+  storey_height_mm?: number;
+  include_columns?: boolean;
   currency: 'USD' | 'KES' | 'EUR';
   steel_price_per_tonne: number;
   fabrication_cost_per_tonne: number;
@@ -70,7 +72,14 @@ export interface DetailedBar {
   bar_mark: string;
   member_name: string;
   location: string;
-  role: 'bottom_main' | 'bottom_curtailed' | 'top_support' | 'top_hanger' | 'link';
+  role:
+    | 'bottom_main'
+    | 'bottom_curtailed'
+    | 'top_support'
+    | 'top_hanger'
+    | 'link'
+    | 'column_vertical'
+    | 'column_link';
   type_size: string;
   diameter_mm: number;
   shape_code: string;
@@ -150,6 +159,11 @@ export interface WasteMetrics {
   naive_waste_kg: number;
   optimized_waste_pct: number;
   naive_waste_pct: number;
+  material_utilization_pct: number;
+  reusable_offcuts_kg: number;
+  reusable_offcuts_pct: number;
+  true_scrap_kg: number;
+  true_scrap_pct: number;
   steel_saved_kg: number;
   cost_saved_usd: number;
   currency: string;
@@ -170,6 +184,26 @@ export interface MemberSupportGeom {
   x_start_mm: number;
   x_end_mm: number;
   width_mm: number;
+  depth_mm: number;
+  height_mm: number;
+  main_dia_mm: number;
+  main_count: number;
+  link_dia_mm: number;
+  link_spacing_mm: number;
+  confinement_spacing_mm: number;
+  starter_lap_mm: number;
+}
+
+export interface ClashWarning {
+  id: string;
+  severity: 'CRITICAL' | 'WARNING' | 'REVIEW';
+  member: string;
+  location: string;
+  x_mm: number;
+  y_mm: number;
+  z_mm: number;
+  issue: string;
+  recommendation: string;
 }
 
 export interface MemberSpanGeom {
@@ -210,6 +244,7 @@ export interface OptimizationResponse {
   reusable_offcuts: ReusableOffcutCandidate[];
   waste_metrics: WasteMetrics;
   eurocode_audit: AuditRecord[];
+  clashes: ClashWarning[];
   summary_passed: boolean;
 }
 

@@ -221,6 +221,21 @@ export const InputGridPanel: React.FC<Props> = ({ request, onChange, activeMembe
             <label className={lbl}>VAT (%)</label>
             <NumField value={request.params.vat_rate_pct ?? 0} onValue={(n) => updateParams({ vat_rate_pct: Number.isFinite(n) ? n : 0 })} />
           </div>
+          <div>
+            <label className={lbl}>Storey Ht (mm)</label>
+            <NumField value={request.params.storey_height_mm ?? 3200} step={100} onValue={(n) => updateParams({ storey_height_mm: Number.isFinite(n) ? n : 3200 })} />
+          </div>
+          <div className="col-span-2 flex items-end pb-1">
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={request.params.include_columns !== false}
+                onChange={(e) => updateParams({ include_columns: e.target.checked })}
+                className="rounded text-orange-500"
+              />
+              Detail supporting columns (pillars)
+            </label>
+          </div>
         </div>
 
         <div>
