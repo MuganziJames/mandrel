@@ -23,7 +23,7 @@ import {
   Columns3,
 } from 'lucide-react';
 import { formatApiError, makeMember, validateRequest } from './validation';
-import { fetchPresets, getExportUrl, runOptimization } from './api';
+import { ServiceError, fetchPresets, getExportUrl, runOptimization } from './api';
 import './responsive.css';
 import { InputGridPanel } from './components/InputGridPanel';
 import { BeamViewport } from './components/BeamViewport';
@@ -61,6 +61,7 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [presetId, setPresetId] = useState('');
   const [resultKey, setResultKey] = useState('');
+  const [serviceUnavailable, setServiceUnavailable] = useState(false);
   const [apiErrors, setApiErrors] = useState<string[]>([]);
   const [errorsDismissed, setErrorsDismissed] = useState(false);
   const reqCounter = useRef(0);
@@ -74,6 +75,7 @@ export default function App() {
     const id = ++reqCounter.current;
     setLoading(true);
     setApiErrors([]);
+    setServiceUnavailable(false);
     try {
       const res = await runOptimization(payload);
       if (id !== reqCounter.current) return;
@@ -81,6 +83,7 @@ export default function App() {
       setResultKey(JSON.stringify(payload));
     } catch (err) {
       if (id !== reqCounter.current) return;
+      setServiceUnavailable(err instanceof ServiceError);
       setApiErrors(formatApiError(err instanceof Error ? err.message : 'Optimization failed'));
       setErrorsDismissed(false);
     } finally {
@@ -126,7 +129,7 @@ export default function App() {
   const names = new Set(request?.members.map((m) => m.member_name) ?? []);
   const viewResult = result ? { ...result, members_geometry: result.members_geometry.filter((g) => names.has(g.member_name)) } : null;
   const outdated = !!result && JSON.stringify(request) !== resultKey;
-  const stale = issues.length > 0 || loading || outdated;
+  const stale = issues.length > 0 || loading || outdated || apiErrors.length > 0;
 
   const selectedMemberName =
     request?.members[Math.min(activeMemberIdx, Math.max(0, (request?.members.length ?? 1) - 1))]
@@ -363,14 +366,21 @@ export default function App() {
           <div className="flex items-start gap-3 p-3">
             <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
             <div className="flex-1 min-w-0">
-              <div className="text-sm font-bold text-rose-900">{request ? 'Optimization failed' : 'Could not load the workspace'}</div>
+              <div className="text-sm font-bold text-rose-900">{!request ? 'Could not load the workspace' :
+                serviceUnavailable ? 'Unable to calculate. Your inputs are still here.' : 'Check your design inputs'}</div>
               <ul className="mt-1 space-y-0.5 text-xs text-rose-800 list-disc pl-4">
                 {apiErrors.map((e, i) => (
                   <li key={i}>{e}</li>
                 ))}
               </ul>
+              {serviceUnavailable && request && (
+                <button type="button" disabled={runDisabled} onClick={runNow}
+                  className="mt-2 rounded bg-slate-900 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">
+                  Retry optimization
+                </button>
+              )}
             </div>
-            <button type="button" onClick={() => setErrorsDismissed(true)} className="text-rose-500 hover:text-rose-800">
+            <button type="button" aria-label="Dismiss error" onClick={() => setErrorsDismissed(true)} className="text-rose-500 hover:text-rose-800">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -508,7 +518,7 @@ export default function App() {
                   <button className="rounded bg-slate-900 px-4 py-2 text-white" onClick={() => window.location.reload()}>
                     Retry connection
                   </button>
-                ) : apiErrors.length > 0 ? 'No results available. Retry optimization.' :
+                ) : apiErrors.length > 0 ? 'No new results available.' :
                   issues.length > 0 ? 'Fix the highlighted inputs to see results.' : (<><Loader2 className="w-4 h-4 animate-spin" /> Running Eurocode 2 & HiGHS MILP solver...</>)}
               </div>
             ) : (

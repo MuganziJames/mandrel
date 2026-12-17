@@ -25,10 +25,23 @@ function apiBase(configured = '') {
 
 const API_BASE = apiBase(import.meta.env.VITE_API_BASE_URL);
 
+export class ServiceError extends Error {}
+
 async function fetchApi(url: string, options?: RequestInit) {
-  const response = await fetch(url, options);
-  if (response.headers.get('content-type')?.includes('text/html')) {
-    throw new Error('The API returned a web page. Check the deployment settings for /api/v1.');
+  let response: Response;
+  try {
+    response = await fetch(url, options);
+  } catch {
+    throw new ServiceError('Check your connection and try again.');
+  }
+  const type = response.headers.get('content-type')?.toLowerCase() ?? '';
+  if (response.status >= 500 || response.status === 429) {
+    throw new ServiceError('The server is busy or unavailable. Try again in a moment.');
+  }
+  if (!type.includes('application/json') && !type.includes('+json')) {
+    throw new ServiceError(response.status === 404
+      ? 'This address could not reach the API. Check that you are using the current Mandrel site.'
+      : 'The server returned an unexpected response. Try again in a moment.');
   }
   return response;
 }
@@ -42,8 +55,12 @@ export function formatMoney(amount: number, currency: string = 'USD'): string {
 
 export async function fetchPresets(): Promise<PresetItem[]> {
   const res = await fetchApi(`${API_BASE}/presets`);
-  if (!res.ok) throw new Error('Failed to load presets');
-  return res.json();
+  if (!res.ok) throw new ServiceError('Could not load the project presets.');
+  const presets = await res.json().catch(() => null);
+  if (!Array.isArray(presets) || !presets.length || !presets[0]?.payload) {
+    throw new ServiceError('Could not read the project presets. Please retry.');
+  }
+  return presets;
 }
 
 export async function runOptimization(payload: OptimizationRequest): Promise<OptimizationResponse> {
@@ -52,11 +69,12 @@ export async function runOptimization(payload: OptimizationRequest): Promise<Opt
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(errText || 'Optimization failed');
+  const data = await res.json().catch(() => null);
+  if (res.status === 422 && data?.detail) throw new Error(JSON.stringify(data));
+  if (!res.ok || !data?.run_id || !data.waste_metrics || !Array.isArray(data.members_geometry)) {
+    throw new ServiceError('No usable result came back. Please retry.');
   }
-  return res.json();
+  return data;
 }
 
 export async function submitRFQ(payload: RFQCreateRequest): Promise<RFQResponse> {
