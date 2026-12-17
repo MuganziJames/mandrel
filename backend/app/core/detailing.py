@@ -66,6 +66,7 @@ def detail_beam_member(
     params: DesignParameters,
     audit: list[AuditRecord],
     mark_counter_start: int = 1,
+    nodes: dict[str, tuple[MemberSupportGeom, float, str]] | None = None,
 ) -> tuple[MemberGeometry, list[DetailedBar], list[StirrupZone], int]:
     """Detail a single multi-span continuous beam member per EN 1992-1-1 & BS 8666."""
     props = compute_material_properties(params.fck_mpa, params.fyk_mpa)
@@ -524,9 +525,42 @@ def detail_beam_member(
                 )
 
     # 6. Supporting RC Columns (Pillars) per EN 1992-1-1 §9.5.2 & §9.5.3
+    # Use global column centres as stable keys independent of member ordering.
+    place = member.placement
+    if place:
+        if member.quantity != 1:
+            raise ValueError("Grid beams must have quantity 1. Place each repeat separately.")
+        if nodes is None:
+            nodes = {}
+        for sup in supports_geom:
+            offset = sup.x_start_mm + (sup.width_mm - supports_geom[0].width_mm) / 2
+            x = place.x_mm + (offset if place.axis == "X" else 0)
+            z = place.z_mm + (offset if place.axis == "Z" else 0)
+            key = f"{round(x, 6):.12g},{place.y_mm},{round(z, 6):.12g}"
+            sup.node_id = key
+            sup.label = f"C({key})"
+            if key in nodes:
+                first, depth, axis = nodes[key]
+                dims = (first.width_mm, first.depth_mm)
+                if axis != place.axis:
+                    dims = dims[::-1]
+                if dims != (sup.width_mm, sup.depth_mm) or depth != max_depth_mm:
+                    raise ValueError(f"{sup.label}: conflicting column sections or beam depths on "
+                                     f"{first.owner} and {member.member_name}. Check the joint.")
+                sup.owner = first.owner
+            else:
+                sup.owner = member.member_name
+                nodes[key] = (sup, max_depth_mm, place.axis)
+
     if params.include_columns:
         col_link_dia = max(8, min(params.link_diameter_mm, 10))
         for sup in supports_geom:
+            if sup.node_id and sup.owner != member.member_name:
+                first = nodes[sup.node_id][0]
+                for field in ("main_dia_mm", "main_count", "link_dia_mm", "link_spacing_mm",
+                              "confinement_spacing_mm", "starter_lap_mm"):
+                    setattr(sup, field, getattr(first, field))
+                continue
             col_w = sup.width_mm
             col_d = sup.depth_mm
             col_h = params.storey_height_mm
@@ -558,6 +592,8 @@ def detail_beam_member(
 
             # Column vertical bars: full storey height + beam depth + starter lap into floor above
             vert_len = round_up_25mm(col_h + max_depth_mm + l_0_col)
+            if place and vert_len > params.stock_length_mm:
+                raise ValueError(f"{sup.label}: column vertical exceeds stock length.")
             if vert_len <= params.stock_length_mm:
                 vert_cut = compute_cutting_length("00", {"A": vert_len}, col_dia)
                 total_v = col_count * member.quantity
@@ -636,6 +672,7 @@ def detail_beam_member(
         )
 
     geom = MemberGeometry(
+        placement=place,
         member_name=member.member_name,
         quantity=member.quantity,
         total_length_mm=round(total_length_mm, 1),

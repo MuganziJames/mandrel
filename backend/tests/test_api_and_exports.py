@@ -50,24 +50,26 @@ def test_full_api_optimize_export_and_rfq_flow() -> None:
         assert bvbs.content.startswith(b"BF2D@Hj")
 
         # 8. RFQ Cut-and-Bend Quote Routing
-        rfq_resp = client.post(
-            "/api/v1/rfq",
-            json={
-                "run_id": run_id,
-                "contact_name": "Eng. Amina Ochieng",
-                "company_name": "Kestrel Structural Consultants",
-                "contact_email": "amina@kestrel.example",
-                "contact_phone": "+254700111222",
-                "site_location": "Westlands, Nairobi",
-                "target_delivery_date": "2027-01-15",
-                "require_cut_and_bend": True,
-                "require_bvbs_cnc": True,
-                "notes": "Deliver tagged by beam mark B1/B2.",
-            },
-        )
+        quote = {
+            "run_id": run_id,
+            "contact_name": "Eng. Amina Ochieng",
+            "company_name": "Kestrel Structural Consultants",
+            "contact_email": "amina@kestrel.example",
+            "contact_phone": "+254700111222",
+            "site_location": "Westlands, Nairobi",
+            "target_delivery_date": "2027-01-15",
+            "require_cut_and_bend": True,
+            "require_bvbs_cnc": True,
+            "notes": "Deliver tagged by beam mark B1/B2.",
+        }
+        for invalid in [quote, *[dict(quote, supplier_consent=v) for v in (False, 1, "true", None)]]:
+            denied = client.post("/api/v1/rfq", json=invalid)
+            assert denied.status_code == 422
+            assert "consent" in denied.text
+        rfq_resp = client.post("/api/v1/rfq", json=dict(quote, supplier_consent=True))
         assert rfq_resp.status_code == 200, rfq_resp.text
         rfq_data = rfq_resp.json()
-        assert rfq_data["status"] == "ROUTED"
+        assert rfq_data["status"] == "SAVED"
         assert rfq_data["total_tonnage_tonnes"] > 0
         assert len(rfq_data["routed_suppliers"]) >= 2
         assert all(s["supports_bvbs"] for s in rfq_data["routed_suppliers"])

@@ -15,7 +15,15 @@ export interface BeamSpanInput {
   as_req_hogging_right_mm2?: number | null;
 }
 
+export interface Placement {
+  x_mm: number;
+  y_mm: number;
+  z_mm: number;
+  axis: 'X' | 'Z';
+}
+
 export interface BeamMemberInput {
+  placement?: Placement | null;
   member_name: string;
   quantity: number;
   spans: BeamSpanInput[];
@@ -180,6 +188,8 @@ export interface WasteMetrics {
 }
 
 export interface MemberSupportGeom {
+  node_id?: string | null;
+  owner?: string | null;
   label: string;
   x_start_mm: number;
   x_end_mm: number;
@@ -222,6 +232,7 @@ export interface MemberSpanGeom {
 }
 
 export interface MemberGeometry {
+  placement?: Placement | null;
   member_name: string;
   quantity: number;
   total_length_mm: number;
@@ -249,6 +260,7 @@ export interface OptimizationResponse {
 }
 
 export interface RFQCreateRequest {
+  supplier_consent: true;
   run_id: string;
   contact_name: string;
   company_name: string;

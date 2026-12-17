@@ -102,7 +102,7 @@ export const CuttingStockDashboard: React.FC<Props> = ({ result }) => {
           </div>
           {wm.offcuts_reused_count > 0 && (
             <div className="mt-1 text-[11px] text-emerald-700 font-semibold">
-              + {wm.offcuts_reused_count} site offcuts reused ({wm.offcuts_reused_kg.toFixed(0)} kg)
+              + {wm.offcuts_reused_count} site offcuts matched ({wm.offcuts_reused_kg.toFixed(0)} kg)
             </div>
           )}
         </div>

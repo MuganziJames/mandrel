@@ -73,7 +73,7 @@ export const InputGridPanel: React.FC<Props> = ({ request, onChange, activeMembe
     const used = new Set(request.members.map((m) => m.member_name));
     let n = request.members.length + 1;
     while (used.has(`B${n}`)) n++;
-    onChange({ ...request, members: [...request.members, makeMember(n)] });
+    onChange({ ...request, members: [...request.members, { ...makeMember(n), placement: request.members[0]?.placement }] });
     onSelectMember(request.members.length);
   };
 
@@ -339,6 +339,51 @@ export const InputGridPanel: React.FC<Props> = ({ request, onChange, activeMembe
             </button>
           </div>
 
+          <div className="rounded border border-sky-200 bg-sky-50 p-2 space-y-2 text-xs">
+            <label className="flex items-center gap-2 font-semibold">
+              <input type="checkbox" checked={!!activeMember.placement} onChange={e =>
+                onChange({ ...request, members: request.members.map(m => ({
+                  ...m, placement: e.target.checked ? { x_mm: 0, y_mm: 0, z_mm: 0, axis: 'X' } : null
+                })) })} />
+              Coordinate grid for all beams
+            </label>
+            {activeMember.placement && <>
+              <p>Place each beam once (Qty 1). All start at zero. Enter the first column centre in mm. Y is soffit elevation.</p>
+              <div className="grid grid-cols-4 gap-1">
+                {(['x_mm','y_mm','z_mm'] as const).map(key => <label key={key}>{key[0].toUpperCase()}
+                  <NumField value={activeMember.placement![key]} onValue={v =>
+                    updateMember(safeIdx, {placement: {...activeMember.placement!, [key]: v}})} />
+                </label>)}
+                <label>Axis
+                  <select className="block w-full border rounded p-1" value={activeMember.placement.axis}
+                    onChange={e => updateMember(safeIdx, {placement: {...activeMember.placement!, axis: e.target.value as 'X'|'Z'}})}>
+                    <option value="X">+X</option><option value="Z">+Z</option>
+                  </select>
+                </label>
+              </div>
+              <select aria-label="Snap to column" value="" className="w-full border rounded p-1" onChange={e => {
+                const [x_mm,y_mm,z_mm] = e.target.value.split(',').map(Number);
+                updateMember(safeIdx, {placement: {...activeMember.placement!, x_mm,y_mm,z_mm}});
+              }}>
+                <option value="" disabled>Snap start to another column...</option>
+                {request.members.flatMap((m,i) => {
+                  const p = m.placement;
+                  if (i === safeIdx || !p) return [];
+                  let cursor = -m.spans[0].left_support_width_mm / 2;
+                  return [m.spans[0].left_support_width_mm, ...m.spans.map((s,j) =>
+                    Math.max(s.right_support_width_mm, m.spans[j+1]?.left_support_width_mm ?? 0))].map((w,j) => {
+                    const offset = cursor + w / 2;
+                    cursor += w + (m.spans[j]?.clear_span_mm ?? 0);
+                    const xyz = [p.x_mm + (p.axis === 'X' ? offset : 0), p.y_mm, p.z_mm + (p.axis === 'Z' ? offset : 0)];
+                    return <option key={i+'-'+j} disabled={!xyz.every(Number.isInteger)} value={xyz.join(',')}>
+                      {m.member_name} / C{j+1} ({xyz.join(', ')})
+                    </option>;
+                  });
+                })}
+              </select>
+              <p>Coincident centres share one column. Snapping copies coordinates. Recheck joints after span edits. Turning off clears placements.</p>
+            </>}
+          </div>
           <div className="space-y-3">
             {activeMember.spans.map((sp, sIdx) => {
               const k = (f: string) => `m${safeIdx}.s${sIdx}.${f}`;

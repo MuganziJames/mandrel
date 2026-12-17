@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
+from typing import Literal
+from app.models.db import InventoryRun
 
 from app.generators.bvbs_builder import build_bvbs_bytes
 from app.generators.dxf_builder import build_dxf_bytes
@@ -23,7 +25,7 @@ from app.services.engine_service import (
     add_offcut,
     create_rfq,
     delete_offcut,
-    harvest_offcuts_from_run,
+    inventory_action,
     list_offcuts,
     list_project_runs,
     load_optimization_run,
@@ -85,7 +87,25 @@ def create_offcut(payload: OffcutCreateRequest, db: Session = Depends(get_db)) -
 
 @router.post("/offcuts/from-run/{run_id}", response_model=list[OffcutItemOut])
 def save_run_offcuts(run_id: str, site_name: str = "Site A", db: Session = Depends(get_db)) -> list[OffcutItemOut]:
-    return harvest_offcuts_from_run(run_id, site_name, db)
+    plan = load_optimization_run(run_id, db)
+    if plan and plan.offcuts_used:
+        raise HTTPException(status_code=409, detail="Use explicit reservation and consumption for matched stock")
+    return change_inventory(run_id, "consume", site_name, db)
+
+
+@router.get("/inventory/runs")
+def inventory_runs(db: Session = Depends(get_db)):
+    return db.query(InventoryRun).filter_by(status="RESERVED").all()
+
+
+@router.post("/inventory/{run_id}/{action}", response_model=list[OffcutItemOut])
+def change_inventory(run_id: str, action: Literal["reserve", "release", "consume"],
+                     site_name: str = "Site A", db: Session = Depends(get_db)):
+    try:
+        return inventory_action(run_id, action, site_name, db)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.delete("/offcuts/{offcut_id}")

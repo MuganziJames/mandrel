@@ -89,10 +89,18 @@ class RFQ(Base):
     require_bvbs_cnc: Mapped[bool] = mapped_column(Boolean, default=False)
     total_tonnage_tonnes: Mapped[float] = mapped_column(Float)
     tonnage_by_dia_json: Mapped[str] = mapped_column(Text)
-    status: Mapped[str] = mapped_column(String(32), default="ROUTED")
+    status: Mapped[str] = mapped_column(String(32), default="SAVED")
     commission_rate_pct: Mapped[float] = mapped_column(Float, default=1.5)
     notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class InventoryRun(Base):
+    __tablename__ = "inventory_runs"
+    run_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    status: Mapped[str] = mapped_column(String(24))
+    project: Mapped[str] = mapped_column(String(120))
+    pieces: Mapped[int] = mapped_column(Integer)
 
 
 class OffcutInventory(Base):

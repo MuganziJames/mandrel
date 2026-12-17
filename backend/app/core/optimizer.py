@@ -8,6 +8,7 @@ minimizes total stock bars purchased and scrap percentage.
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 from collections import defaultdict
 
 import numpy as np
@@ -102,11 +103,30 @@ def _solve_diameter_milp(
     demands: list[int],
     stock_length: int,
 ) -> list[tuple[list[int], int]]:
-    """Solve 1D Cutting-Stock MILP via SciPy HiGHS.
+    try:
+        plan = _cached_plan(tuple(lengths), tuple(demands), stock_length)
+        return [(list(pattern), repeats) for pattern, repeats in plan]
+    except _SolverUnavailable:
+        n_items = len(lengths)
+        # Safe fallback: pure single-length patterns
+        fallback: list[tuple[list[int], int]] = []
+        for i in range(n_items):
+            per_bar = max(1, stock_length // lengths[i])
+            reps = int(math.ceil(demands[i] / per_bar))
+            pat = [0] * n_items
+            pat[i] = per_bar
+            fallback.append((pat, reps))
+        return fallback
 
-    Returns list of (pattern_counts, repeat_count) with repeat_count > 0.
-    """
-    patterns = _generate_patterns(lengths, stock_length)
+
+class _SolverUnavailable(Exception):
+    """Do not retain a timeout fallback for subsequent requests."""
+
+
+@lru_cache(maxsize=64)
+def _cached_plan(lengths: tuple[int, ...], demands: tuple[int, ...], stock_length: int):
+    """Cache only anonymous post-inventory cutting inputs and immutable patterns."""
+    patterns = _generate_patterns(list(lengths), stock_length)
     n_items = len(lengths)
     n_pats = len(patterns)
 
@@ -131,22 +151,14 @@ def _solve_diameter_milp(
     )
 
     if not res.success or res.x is None:
-        # Safe fallback: pure single-length patterns
-        fallback: list[tuple[list[int], int]] = []
-        for i in range(n_items):
-            per_bar = max(1, stock_length // lengths[i])
-            reps = int(math.ceil(demands[i] / per_bar))
-            pat = [0] * n_items
-            pat[i] = per_bar
-            fallback.append((pat, reps))
-        return fallback
+        raise _SolverUnavailable
 
     chosen: list[tuple[list[int], int]] = []
     for p_idx, val in enumerate(res.x):
         reps = int(round(val))
         if reps > 0:
             chosen.append((patterns[p_idx], reps))
-    return chosen
+    return tuple((tuple(pattern), repeats) for pattern, repeats in chosen)
 
 
 def _trim_excess(solved: list[tuple[list[int], int]], demands: list[int]) -> list[tuple[list[int], int]]:
@@ -218,6 +230,7 @@ def optimize_cutting_stock(
 
     all_patterns: list[CuttingPattern] = []
     offcuts_used: list[OffcutUsage] = []
+    pieces_reused = 0
     reusable_offcuts: list[ReusableOffcutCandidate] = []
     dia_summaries: list[DiameterSummary] = []
     pattern_counter = 1
@@ -268,6 +281,8 @@ def optimize_cutting_stock(
                     if match_idx is None:
                         break
                     piece = pool.pop(match_idx)
+                    if not piece.get("remainder"):
+                        pieces_reused += 1
                     rem = piece["length_mm"] - clen
                     lbl = "/".join(length_labels[clen][:2])
                     offcuts_used.append(
@@ -284,7 +299,7 @@ def optimize_cutting_stock(
                     length_demand[clen] -= 1
                     # If leftover from offcut is still useful (>= 500 mm), put remainder back in pool
                     if rem >= 500:
-                        pool.append({"id": piece["id"], "length_mm": rem})
+                        pool.append({"id": piece["id"], "length_mm": rem, "remainder": True})
                         pool.sort(key=lambda x: x["length_mm"])
 
         # Step 2: Solve MILP for remaining demand needing fresh stock bars
@@ -433,7 +448,7 @@ def optimize_cutting_stock(
         fabrication_cost_total=round(fabrication_cost, 2),
         vat_amount=round(vat_amount, 2),
         grand_total_cost=round(grand_total, 2),
-        offcuts_reused_count=len(offcuts_used),
+        offcuts_reused_count=pieces_reused,
         offcuts_reused_kg=round(total_reused_kg, 1),
         total_stock_bars_optimized=total_opt_bars,
         total_stock_bars_naive=total_naive_bars,

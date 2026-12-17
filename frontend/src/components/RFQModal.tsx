@@ -18,6 +18,7 @@ export const RFQModal: React.FC<Props> = ({ result, onClose }) => {
   const [cutAndBend, setCutAndBend] = useState(true);
   const [bvbsCnc, setBvbsCnc] = useState(true);
   const [notes, setNotes] = useState('');
+  const [consent, setConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rfqResponse, setRfqResponse] = useState<RFQResponse | null>(null);
@@ -26,10 +27,12 @@ export const RFQModal: React.FC<Props> = ({ result, onClose }) => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!consent || submitting) return;
     setSubmitting(true);
     setError(null);
     try {
       const res = await submitRFQ({
+        supplier_consent: consent,
         run_id: result.run_id,
         contact_name: contactName,
         company_name: companyName,
@@ -51,15 +54,15 @@ export const RFQModal: React.FC<Props> = ({ result, onClose }) => {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[92vh] overflow-y-auto">
         {/* Header */}
         <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <Truck className="w-5 h-5 text-amber-400" />
             <div>
-              <h2 className="text-base font-bold">Get Cut-and-Bend Steel Quotes</h2>
+              <h2 className="text-base font-bold">Prepare a free quote request</h2>
               <p className="text-xs text-slate-300">
-                Route your verified BS 8666 & BVBS schedule directly to partnered steel yards — 100% free.
+                Preview supplier matches. Supplier notifications are not connected.
               </p>
             </div>
           </div>
@@ -101,13 +104,11 @@ export const RFQModal: React.FC<Props> = ({ result, onClose }) => {
               <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0 mt-0.5" />
               <div>
                 <h3 className="text-sm font-bold text-emerald-900">
-                  RFQ Dispatched ({rfqResponse.rfq_id})
+                  Request saved ({rfqResponse.rfq_id})
                 </h3>
                 <p className="text-xs text-emerald-800 mt-0.5">
-                  Your machine-ready BS 8666 bar schedule ({rfqResponse.total_tonnage_tonnes} tonnes)
-                  has been routed to {rfqResponse.routed_suppliers.length} partnered yards. Expect
-                  binding cut-and-bend quotes within 2–4 business hours.
-                </p>
+                  Mandrel saved your request for {rfqResponse.total_tonnage_tonnes} tonnes.
+                  No suppliers have been contacted.</p>
               </div>
             </div>
 
@@ -265,6 +266,13 @@ export const RFQModal: React.FC<Props> = ({ result, onClose }) => {
               />
             </div>
 
+            <label className="flex items-start gap-2 text-xs text-slate-700">
+              <input type="checkbox" required checked={consent} className="mt-0.5"
+                onChange={e => setConsent(e.target.checked)} />
+              <span>I agree to share my contact details, steel schedule, site and delivery notes
+                with matched suppliers for this request only. Sharing is optional for all engineering tools and exports.</span>
+            </label>
+
             <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
               <button
                 type="button"
@@ -275,16 +283,16 @@ export const RFQModal: React.FC<Props> = ({ result, onClose }) => {
               </button>
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={!consent || submitting}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs shadow-sm transition disabled:opacity-50"
               >
                 {submitting ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin" /> Routing to Yards...
+                    <Loader2 className="w-4 h-4 animate-spin" /> Saving...
                   </>
                 ) : (
                   <>
-                    <Truck className="w-4 h-4" /> Dispatch Quote Request
+                    <Truck className="w-4 h-4" /> Save quote request
                   </>
                 )}
               </button>

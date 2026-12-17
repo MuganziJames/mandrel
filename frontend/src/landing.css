@@ -1,0 +1,49 @@
+﻿.md-home {background:#faf9f5;color:#202423;min-height:100vh;--rule:#d4d6ce;--accent:#e64e12;font-family:Arial,sans-serif}
+.md-home > * {width:min(90%,1360px);margin:auto}
+.md-top,.md-brand,.md-link,.md-start,.md-kicker,.md-cap,.md-switch,.md-switch button,.md-promises,.md-promises span,.md-tools article div {display:flex;align-items:center}
+.md-top,.md-cap,.md-tools article div {justify-content:space-between}
+.md-top {height:84px;border-bottom:1px solid var(--rule)}
+.md-brand {gap:9px;font-size:29px;font-weight:750;letter-spacing:-1.6px}
+.md-link {gap:10px;font-size:14px;font-weight:bold}
+.md-link:hover {color:#bf400d}
+.md-hero {display:grid;grid-template-columns:47fr 53fr;align-items:center;gap:3%;padding:clamp(42px,5vw,84px) 0}
+.md-kicker,.md-cap,.md-tools article span {font:600 11px 'Courier New',monospace;letter-spacing:1.2px;color:#525954;text-transform:uppercase}
+.md-kicker {gap:10px}
+.md-kicker i {width:26px;height:3px;background:var(--accent)}
+.md-home h1 {font-size:min(4.98vw,75px);letter-spacing:-.069em;line-height:1.015;font-weight:700;margin:24px 0}
+.md-home em {font-family:Georgia,serif;font-weight:400;letter-spacing:-.062em;color:#cf430c}
+.md-home p {color:#565d5b;line-height:1.58;font-size:clamp(16px,1.25vw,19px);max-width:480px}
+.md-start {background:#222624;color:white;font-weight:600;border-radius:7px;width:fit-content;gap:26px;padding:17px 24px;margin:29px 0 19px}
+.md-start svg {color:#ff8146}
+.md-start:hover {background:#393e3c}
+.md-promises {gap:8px 15px;flex-wrap:wrap;font-size:13px;color:#4b514e}
+.md-promises span {gap:4px}
+.md-promises svg,.md-tools article svg {color:#cc470f}
+.md-preview {border:1px solid var(--rule);border-radius:12px;padding:18px 20px;background:radial-gradient(#cbd0c8 .85px,transparent 1px) center / 17px 17px,#f1f2ec}
+.md-switch,.md-cap>button {background:#fafaf7;padding:3px;border:1px solid var(--rule);border-radius:7px}
+.md-switch button,.md-cap>button {padding:8px 11px;font:bold 12px Arial;gap:6px;border-radius:5px}
+.md-switch button[aria-pressed=true] {background:#262b29;color:white}
+.md-model {position:relative;aspect-ratio:1.47}
+.md-model canvas {position:absolute;inset:0;width:100%;height:100%;cursor:grab}
+.md-model canvas:active {cursor:grabbing}
+.md-cap {height:40px}
+.md-tools {border-block:1px solid var(--rule);display:grid;grid-template-columns:repeat(3,1fr);padding:34px 0}
+.md-tools article {padding:0 3vw;border-left:1px solid var(--rule)}
+.md-tools article:first-child {padding-left:0;border:0}
+.md-tools article:last-child {padding-right:0}
+.md-home h2 {font-size:22px;font-weight:bold;letter-spacing:-.04em;margin:17px 0 6px}
+.md-tools p {font-size:15px}
+.md-home footer {font-size:13px;color:#5c625f;padding:26px 0}
+@media(max-width:900px){
+ .md-hero,.md-tools {grid-template-columns:1fr;gap:32px}
+ .md-home h1 {font-size:min(10.7vw,75px)}
+ .md-home p {max-width:600px}
+ .md-tools article {padding:0;border:none}
+ .md-top {height:70px}
+ .md-preview {padding:10px}
+ .md-cap {font-size:10px;letter-spacing:.4px}
+ .md-brand {font-size:23px;gap:4px}
+ .md-link {font-size:12px;gap:4px}
+ .md-switch button {padding:7px;gap:4px}
+ .md-promises {font-size:12px;column-gap:9px}
+}

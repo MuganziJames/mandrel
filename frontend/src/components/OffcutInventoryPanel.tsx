@@ -1,15 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { Recycle, Plus, Trash2, Sparkles, CheckCircle2 } from 'lucide-react';
-import { createOffcut, deleteOffcut, fetchOffcuts, harvestRunOffcuts } from '../api';
+import { createOffcut, deleteOffcut, fetchOffcuts, changeInventory, reservations, type Reservation } from '../api';
 import type { OffcutItemOut, OptimizationRequest, OptimizationResponse } from '../types';
 
 interface Props {
+  stale: boolean;
   request: OptimizationRequest;
   result: OptimizationResponse;
   onChangeRequest: (next: OptimizationRequest) => void;
 }
 
 export const OffcutInventoryPanel: React.FC<Props> = ({
+  stale,
   request,
   result,
   onChangeRequest,
@@ -22,7 +24,10 @@ export const OffcutInventoryPanel: React.FC<Props> = ({
   const [savingRun, setSavingRun] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
+  const [held, setHeld] = useState<Reservation[]>([]);
+  const reserved = held.some(r => r.run_id === result.run_id);
   const reload = () => {
+    reservations().then(setHeld).catch(err => setToast(err.message));
     fetchOffcuts()
       .then(setItems)
       .catch((err) => console.error(err));
@@ -39,13 +44,19 @@ export const OffcutInventoryPanel: React.FC<Props> = ({
     setToast(`Added ${qty} × H${dia} (${lengthMm} mm) to ${siteName}`);
   };
 
-  const handleHarvest = async () => {
+  const transact = async (run: string, action: 'reserve'|'release'|'consume') => {
+    if (action === 'consume' && !window.confirm(
+      'Confirm cutting is complete for ' + run + '. This permanently consumes reserved stock and records reusable ends at ' + siteName + '.'
+    )) return;
     setSavingRun(true);
     try {
-      const added = await harvestRunOffcuts(result.run_id, siteName);
-      reload();
-      setToast(`Saved ${added.length} reusable offcut batches (≥1,000 mm) to ${siteName} inventory.`);
+      const added = await changeInventory(run, action, siteName);
+      setToast(action === 'consume' ? 'Cutting recorded. Reusable batches added: ' + added.length :
+        action === 'reserve' ? 'Stock reserved for ' + run : 'Reservation released.');
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : 'Inventory update failed');
     } finally {
+      reload();
       setSavingRun(false);
     }
   };
@@ -77,7 +88,7 @@ export const OffcutInventoryPanel: React.FC<Props> = ({
             </h3>
             <p className="text-xs text-slate-500 max-w-xl">
               Match leftover bars from previous floors against the current floor before ordering new
-              12-meter stock. Save reusable offcuts (≥1,000 mm) at the end of every pour.
+              stock. Save reusable offcuts (≥1,000 mm) at the end of every pour.
             </p>
           </div>
         </div>
@@ -95,16 +106,26 @@ export const OffcutInventoryPanel: React.FC<Props> = ({
 
           <button
             type="button"
-            disabled={savingRun || result.reusable_offcuts.length === 0}
-            onClick={handleHarvest}
+            disabled={stale || savingRun || (!result.offcuts_used.length && !result.reusable_offcuts.length) ||
+              !siteName.trim() || siteName === 'ALL'}
+            onClick={() => transact(result.run_id, result.offcuts_used.length && !reserved ? 'reserve' : 'consume')}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm disabled:opacity-40"
           >
             <Sparkles className="w-3.5 h-3.5" />
-            Save {result.reusable_offcuts.length} Reusable Batches from This Floor
+            {result.offcuts_used.length && !reserved ? 'Reserve matched pieces' : 'Confirm cutting & save ends'}
           </button>
         </div>
       </div>
 
+      <div className="rounded border bg-white p-3 text-xs space-y-2">
+        <p>Current run {result.run_id}. Matches are estimates until reserved. Reservations stay active until released or consumed.</p>
+        {held.map(r => <div key={r.run_id} className="flex items-center gap-3">
+          <strong>{r.project} / {r.run_id}</strong> {r.pieces} reserved
+          <button disabled={savingRun} className="underline text-blue-700" onClick={() => transact(r.run_id,'release')}>Release</button>
+          {r.run_id !== result.run_id && <button disabled={savingRun || !siteName.trim() || siteName === 'ALL'}
+            className="underline text-blue-700" onClick={() => transact(r.run_id,'consume')}>Confirm cutting & save ends</button>}
+        </div>)}
+      </div>
       {toast && (
         <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between">
           <span className="inline-flex items-center gap-1.5 font-medium">
@@ -121,7 +142,7 @@ export const OffcutInventoryPanel: React.FC<Props> = ({
         <div className="bg-emerald-950 text-white rounded-xl p-4 shadow-sm">
           <div className="flex items-center justify-between mb-2">
             <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-300">
-              Offcuts Matched & Reused in Current Run ({result.offcuts_used.length} bars ·{' '}
+              Matched cuts in current plan ({result.offcuts_used.length} cuts ·{' '}
               {result.waste_metrics.offcuts_reused_kg.toFixed(1)} kg saved from new purchase)
             </h4>
           </div>

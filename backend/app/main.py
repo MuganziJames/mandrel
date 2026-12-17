@@ -18,7 +18,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="Mandrel — Structural Rebar Optimization & Digital Steel Dispatch API",
+    title="Mandrel — Free reinforcement detailing, optimization and steel procurement API",
     version="1.0.0",
     description="Deterministic Eurocode 2 beam detailing, whole-floor MILP cutting-stock optimization, BS 8666 / DXF / BVBS exports, and supplier RFQ routing.",
     lifespan=lifespan,

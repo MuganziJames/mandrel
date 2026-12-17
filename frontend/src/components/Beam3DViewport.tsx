@@ -83,6 +83,26 @@ export const Beam3DViewport: React.FC<Props> = ({
       ? result.clashes
       : result.clashes.filter((c) => c.member === activeGeom?.member_name);
 
+  const onGrid = !!result.members_geometry[0]?.placement;
+  const transform = (geom: MemberGeometry, index: number) => {
+    const group = new THREE.Group();
+    if (viewMode !== 'floor') return group;
+    const p = geom.placement;
+    if (!p) {
+      group.position.z = index * 4.5; // Legacy schematic spacing only
+    } else {
+      group.position.set(p.x_mm, p.y_mm, p.z_mm).multiplyScalar(0.001);
+      if (p.axis === 'Z') group.rotation.y = -Math.PI / 2;
+      group.translateX(-geom.supports[0].width_mm / 2000);
+    }
+    return group;
+  };
+  const clashPosition = (cl: ClashWarning) => {
+    const local = new THREE.Vector3(cl.x_mm, cl.y_mm, cl.z_mm).multiplyScalar(0.001);
+    const i = visibleMembers.findIndex(m => m.member_name === cl.member);
+    return i < 0 ? local : transform(visibleMembers[i], i).localToWorld(local);
+  };
+
   const fitCameraToBounds = (preset: 'iso' | 'front' | 'section' | 'top' = 'iso') => {
     const cam = cameraRef.current;
     const ctrl = controlsRef.current;
@@ -116,12 +136,7 @@ export const Beam3DViewport: React.FC<Props> = ({
     const cam = cameraRef.current;
     const ctrl = controlsRef.current;
     if (!cam || !ctrl) return;
-    const memberIdx =
-      viewMode === 'floor'
-        ? Math.max(0, result.members_geometry.findIndex((m) => m.member_name === clash.member))
-        : 0;
-    const bayZ = memberIdx * 4.5;
-    const target = new THREE.Vector3(clash.x_mm / 1000, clash.y_mm / 1000, bayZ + clash.z_mm / 1000);
+    const target = clashPosition(clash);
     ctrl.target.copy(target);
     cam.position.set(target.x + 1.15, target.y + 0.75, target.z + 1.25);
     ctrl.update();
@@ -186,6 +201,7 @@ export const Beam3DViewport: React.FC<Props> = ({
       depthWrite: false,
     });
 
+    let memberGroup: THREE.Group;
     const addRod = (
       x1: number,
       y1: number,
@@ -209,14 +225,16 @@ export const Beam3DViewport: React.FC<Props> = ({
         mesh.userData = { bar: barData };
         clickableMeshes.push(mesh);
       }
-      structureGroup.add(mesh);
+      memberGroup.add(mesh);
     };
 
     const fullCols = viewMode !== 'member';
     let lowestY = 0;
 
     visibleMembers.forEach((geom, mIdx) => {
-      const bayZ = viewMode === 'floor' ? mIdx * 4.5 : 0;
+      memberGroup = transform(geom, mIdx);
+      structureGroup.add(memberGroup);
+      const bayZ = 0;
       const L = geom.total_length_mm / 1000;
       const H = geom.max_depth_mm / 1000;
       const B = geom.width_mm / 1000;
@@ -228,21 +246,18 @@ export const Beam3DViewport: React.FC<Props> = ({
         const beamGeo = new THREE.BoxGeometry(L, H, B);
         const beamMesh = new THREE.Mesh(beamGeo, concMat);
         beamMesh.position.set(cx, cy, bayZ);
-        structureGroup.add(beamMesh);
+        memberGroup.add(beamMesh);
         const beamEdges = new THREE.LineSegments(new THREE.EdgesGeometry(beamGeo), edgeMat);
         beamEdges.position.copy(beamMesh.position);
-        structureGroup.add(beamEdges);
+        memberGroup.add(beamEdges);
       }
 
       // 2. Structural Columns (Pillars) + Vertical Bars + Column Links + Foundations
-      const colVertBars = result.bars.filter(
-        (b) => b.member_name === geom.member_name && b.role === 'column_vertical'
-      );
-      const colLinkBars = result.bars.filter(
-        (b) => b.member_name === geom.member_name && b.role === 'column_link'
-      );
-
-      geom.supports.forEach((sup, sIdx) => {
+      geom.supports.forEach((sup) => {
+        if (viewMode === 'floor' && sup.owner && sup.owner !== geom.member_name) return;
+        const columnBar = (role: DetailedBar['role']) => result.bars.find(b =>
+          b.member_name === (sup.owner || geom.member_name) && b.role === role &&
+          b.location.startsWith('Column ' + sup.label + ' '));
         const sw = sup.width_mm / 1000;
         const sd = (sup.depth_mm || Math.max(sup.width_mm, geom.width_mm + 50)) / 1000;
         const colH = fullCols ? (sup.height_mm || 3200) / 1000 : 0.7;
@@ -254,10 +269,10 @@ export const Beam3DViewport: React.FC<Props> = ({
           const colGeo = new THREE.BoxGeometry(sw, colH, sd);
           const colMesh = new THREE.Mesh(colGeo, concMat);
           colMesh.position.set(sx, colBotY + colH / 2, bayZ);
-          structureGroup.add(colMesh);
+          memberGroup.add(colMesh);
           const colEdges = new THREE.LineSegments(new THREE.EdgesGeometry(colGeo), edgeMat);
           colEdges.position.copy(colMesh.position);
-          structureGroup.add(colEdges);
+          memberGroup.add(colEdges);
         }
 
         // Pad Foundation at column base in Frame & Floor modes
@@ -268,15 +283,15 @@ export const Beam3DViewport: React.FC<Props> = ({
           const footGeo = new THREE.BoxGeometry(fw, fh, fd);
           const footMesh = new THREE.Mesh(footGeo, footMat);
           footMesh.position.set(sx, colBotY - fh / 2, bayZ);
-          structureGroup.add(footMesh);
+          memberGroup.add(footMesh);
           const footEdges = new THREE.LineSegments(new THREE.EdgesGeometry(footGeo), edgeMat);
           footEdges.position.copy(footMesh.position);
-          structureGroup.add(footEdges);
+          memberGroup.add(footEdges);
         }
 
         // Full Reinforced Column Cage (Orange verticals + Purple links + Starters projecting above)
-        if (fullCols && showColumns) {
-          const vBarMeta = colVertBars[sIdx];
+        if (fullCols && showColumns && columnBar('column_vertical')) {
+          const vBarMeta = columnBar('column_vertical');
           const isSelV = !!vBarMeta && selectedBar?.bar_mark === vBarMeta.bar_mark;
           const vMat = new THREE.MeshStandardMaterial({
             color: isSelV ? 0xfacc15 : colorMode === 'diameter' ? (DIA_COLORS[sup.main_dia_mm] ?? 0xf97316) : 0xf97316,
@@ -309,7 +324,7 @@ export const Beam3DViewport: React.FC<Props> = ({
 
           // Column Closed Links (Purple) — tighter confinement zones at top & bottom of column
           if (showColLinks) {
-            const lBarMeta = colLinkBars[sIdx];
+            const lBarMeta = columnBar('column_link');
             const lMat = new THREE.MeshStandardMaterial({
               color: 0xa855f7,
               metalness: 0.35,
@@ -423,11 +438,6 @@ export const Beam3DViewport: React.FC<Props> = ({
     // 5. Clash Markers (Glowing spheres at detected 3D joint intersections/congestion)
     if (showClashes && visibleClashes.length > 0) {
       for (const cl of visibleClashes) {
-        const mIdx =
-          viewMode === 'floor'
-            ? Math.max(0, result.members_geometry.findIndex((m) => m.member_name === cl.member))
-            : 0;
-        const bayZ = mIdx * 4.5;
         const isSel = selectedClashId === cl.id;
         const col = cl.severity === 'CRITICAL' ? 0xef4444 : cl.severity === 'WARNING' ? 0xf59e0b : 0x38bdf8;
         const sGeo = new THREE.SphereGeometry(isSel ? 0.14 : 0.095, 16, 16);
@@ -437,7 +447,7 @@ export const Beam3DViewport: React.FC<Props> = ({
           opacity: isSel ? 0.92 : 0.72,
         });
         const sphere = new THREE.Mesh(sGeo, sMat);
-        sphere.position.set(cl.x_mm / 1000, cl.y_mm / 1000, bayZ + cl.z_mm / 1000);
+        sphere.position.copy(clashPosition(cl));
         structureGroup.add(sphere);
       }
     }
@@ -446,7 +456,21 @@ export const Beam3DViewport: React.FC<Props> = ({
     const box = new THREE.Box3().setFromObject(structureGroup);
     boundsRef.current = box;
 
-    if (showGrid && !box.isEmpty()) {
+    if (showGrid && !box.isEmpty() && onGrid && viewMode === 'floor') {
+      const xs = new Set<number>(), zs = new Set<number>();
+      for (const m of visibleMembers) for (const support of m.supports) {
+        if (!support.node_id) continue;
+        const [x,,z] = support.node_id.split(',').map(Number);
+        xs.add(x / 1000);
+        zs.add(z / 1000);
+      }
+      const points: THREE.Vector3[] = [];
+      const y = box.min.y - 0.02;
+      for (const x of xs) points.push(new THREE.Vector3(x,y,box.min.z-1), new THREE.Vector3(x,y,box.max.z+1));
+      for (const z of zs) points.push(new THREE.Vector3(box.min.x-1,y,z), new THREE.Vector3(box.max.x+1,y,z));
+      scene.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points),
+        new THREE.LineBasicMaterial({color: 0x64748b})));
+    } else if (showGrid && !box.isEmpty()) {
       const center = new THREE.Vector3();
       const size = new THREE.Vector3();
       box.getCenter(center);
@@ -553,7 +577,7 @@ export const Beam3DViewport: React.FC<Props> = ({
             {(
               [
                 ['frame', 'Structural Frame'],
-                ['floor', 'Entire Floor'],
+                ['floor', onGrid ? 'Floor grid' : 'Schematic rows'],
                 ['member', 'Member Only'],
               ] as const
             ).map(([k, lbl]) => (

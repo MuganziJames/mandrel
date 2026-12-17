@@ -1,6 +1,24 @@
-# Mandrel — Structural Rebar Optimization & Digital Steel Dispatch
+# Mandrel
 
-Mandrel sits between structural analysis software (ETABS, Prokon, SAP2000) and the construction site. It runs deterministic **Eurocode 2 (EN 1992-1-1:2004)** continuous RC beam detailing paired with a whole-floor **HiGHS 1D Cutting-Stock MILP optimizer** to slash rebar offcut scrap from ~10–15% down to ~1–3%, then outputs free construction-ready **DXF**, **BS 8666 PDF/Excel**, **Eurocode 2 Calculation Sheets**, and **BVBS (`.abs`)** CNC machine files alongside a one-click **Cut-and-Bend Supplier Quote** workflow.
+**Free reinforcement detailing, optimization and steel procurement.**
+
+Professional rebar detailing. Free for everyone.
+
+Mandrel brings modelling, reinforcement detailing, cutting optimization, drawings and optional procurement into one workspace. Engineering tools, projects, quote requests and exports are free for engineers, students and contractors. There are no subscriptions, credits, watermarks, paid engineering tiers or commercial export limits. The same commitment applies to future engineering features.
+
+## Product direction
+
+Mandrel is proprietary. Free access to the software does not grant a source code licence. The proposed business model funds engineering tools through supplier and fabrication services, transaction commissions, logistics coordination and commercial integrations. These are potential revenue sources. No fees are collected in this implementation.
+
+The first market is Kenya, with a longer-term focus on Africa. Engineering outputs require review by a qualified engineer before fabrication or construction.
+
+## Data and computation
+
+- Open `/` for the homepage or `/workspace` for the engineering tools. Neither requires an account. Production hosting should serve `index.html` for both paths and proxy `/api` to FastAPI.
+- Three.js renders on the device. Valid edits trigger server-side detailing and cutting optimization. The configured database stores inputs and results. The default local installation uses SQLite. Shared deployments need access controls before handling private projects.
+- Each API worker caches up to 64 successful cutting solutions by stock length, cut lengths and remaining demand. The solver runs after inventory matching. Project records, prices, reservations and supplier requests stay outside this cache.
+- Supplier requests require explicit consent for each submission. The API requires JSON boolean `supplier_consent: true`. It saves the request and previews supplier matches. No outbound supplier notifications are connected.
+- Browser-only offline operation, Web Workers and WebAssembly are future work. The current local installation requires the frontend and backend running on the device.
 
 ## Project Structure
 

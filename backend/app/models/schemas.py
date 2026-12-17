@@ -29,7 +29,16 @@ class BeamSpanInput(BaseModel):
     )
 
 
+class Placement(BaseModel):
+    """Centre of the first column at beam soffit level, in millimetres."""
+    x_mm: int = Field(ge=-1000000, le=1000000)
+    y_mm: int = Field(ge=-1000000, le=1000000)
+    z_mm: int = Field(ge=-1000000, le=1000000)
+    axis: Literal["X", "Z"]
+
+
 class BeamMemberInput(BaseModel):
+    placement: Placement | None = None
     member_name: str = Field(..., min_length=1, max_length=48, description="Beam mark, e.g. B1")
     quantity: int = Field(1, ge=1, le=500, description="Number of identical beams on this floor")
     spans: list[BeamSpanInput] = Field(..., min_length=1, max_length=12)
@@ -199,6 +208,8 @@ class WasteMetrics(BaseModel):
 
 
 class MemberSupportGeom(BaseModel):
+    node_id: str | None = None
+    owner: str | None = None
     label: str
     x_start_mm: float
     x_end_mm: float
@@ -241,6 +252,7 @@ class MemberSpanGeom(BaseModel):
 
 
 class MemberGeometry(BaseModel):
+    placement: Placement | None = None
     member_name: str
     quantity: int
     total_length_mm: float
@@ -268,6 +280,14 @@ class OptimizationResponse(BaseModel):
 
 
 class RFQCreateRequest(BaseModel):
+    supplier_consent: bool = Field(strict=True)
+
+    @model_validator(mode="after")
+    def require_consent(self) -> "RFQCreateRequest":
+        if not self.supplier_consent:
+            raise ValueError("Explicit consent is required for this supplier request")
+        return self
+
     run_id: str
     contact_name: str = Field(..., min_length=2, max_length=100)
     company_name: str = Field(..., min_length=2, max_length=120)

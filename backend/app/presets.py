@@ -160,3 +160,17 @@ PRESETS = [
             [M("B1", 4, [5400, 6200, 4800], 300, 550, 62, 400), M("B2", 3, [4500, 5100], 250, 500, 55, 350)],
             stock=18000),
 ]
+
+PRESETS.append(_preset(
+    "Structural grids", "grid-cross", "Four beams sharing a centre column",
+    "Four individual beams, five columns. Open 3D Cage and choose Floor grid.",
+    "Shared joint example", "Test",
+    [
+        {**M(name, 1, [4600], 300, 550, 60, 400),
+         "placement": {"x_mm": x, "y_mm": 0, "z_mm": z, "axis": axis}}
+        for name, x, z, axis in [
+            ("West", -5000, 0, "X"), ("East", 0, 0, "X"),
+            ("North", 0, -5000, "Z"), ("South", 0, 0, "Z"),
+        ]
+    ],
+))

@@ -1,10 +1,16 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import App from './App';
+import { Landing } from './Landing';
+
+const App = React.lazy(() => import('./App'));
 import './index.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    {window.location.pathname === '/workspace' ? (
+      <React.Suspense fallback={<p className="p-6">Opening Mandrel...</p>}>
+        <App />
+      </React.Suspense>
+    ) : <Landing />}
   </React.StrictMode>
 );

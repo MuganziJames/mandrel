@@ -53,6 +53,14 @@ export function validateRequest(req: OptimizationRequest): Issue[] {
     check(out, `p.${f}`, -1, 'Design parameters: ', r.label, (req.params as unknown as Record<string, number>)[f], r.min, r.max);
   });
   req.members.forEach((m, i) => {
+    if (m.placement) {
+      if (m.quantity !== 1) out.push({key: `m${i}.qty`, member: i, message: `${m.member_name}: grid beams need quantity 1`});
+      for (const k of ['x_mm','y_mm','z_mm'] as const) {
+        const v = m.placement[k];
+        if (!Number.isInteger(v) || Math.abs(v) > 1000000)
+          out.push({key: `m${i}.${k}`, member: i, message: `${m.member_name}: enter whole mm within +/-1,000,000 for ${k}`});
+      }
+    }
     if (!m.member_name.trim()) out.push({ key: `m${i}.name`, member: i, message: `Beam ${i + 1}: mark is required` });
     check(out, `m${i}.qty`, i, `${m.member_name || `Beam ${i + 1}`}: `, 'Quantity', m.quantity, 1, 500);
     if (m.spans.length === 0) out.push({ key: `m${i}.spans`, member: i, message: `${m.member_name}: needs at least one span` });

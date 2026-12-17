@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from collections import Counter
 import json
+from sqlalchemy.exc import IntegrityError
+from app.models.db import InventoryRun
 import uuid
 from datetime import datetime, timezone
 
@@ -35,9 +38,27 @@ def run_optimization(req: OptimizationRequest, db: Session) -> OptimizationRespo
     all_bars: list[DetailedBar] = []
     all_zones: list[StirrupZone] = []
 
+    nodes = {}
+    lines = {}
+    if any(m.placement for m in req.members):
+        if not all(m.placement for m in req.members):
+            raise ValueError("Place every beam on the grid or use schematic mode.")
+        if len({m.member_name for m in req.members}) != len(req.members):
+            raise ValueError("Grid beam names must be unique.")
     mark_counter = 1
     for member in req.members:
-        geom, bars, zones, mark_counter = detail_beam_member(member, req.params, audit, mark_counter)
+        geom, bars, zones, mark_counter = detail_beam_member(member, req.params, audit, mark_counter, nodes)
+        p = member.placement
+        if p:
+            start, across = (p.x_mm, p.z_mm) if p.axis == "X" else (p.z_mm, p.x_mm)
+            end = start + geom.supports[-1].x_start_mm + (
+                geom.supports[-1].width_mm - geom.supports[0].width_mm
+            ) / 2
+            runs = lines.setdefault((p.axis, p.y_mm, across), [])
+            for lo, hi, name in runs:
+                if max(start, lo) < min(end, hi) - 1e-6:
+                    raise ValueError(f"Grid beams {name} and {member.member_name} overlap.")
+            runs.append((start, end, member.member_name))
         all_geom.append(geom)
         all_bars.extend(bars)
         all_zones.extend(zones)
@@ -155,7 +176,7 @@ def create_rfq(payload: RFQCreateRequest, db: Session) -> RFQResponse | None:
         require_bvbs_cnc=payload.require_bvbs_cnc,
         total_tonnage_tonnes=total_tonnes,
         tonnage_by_dia_json=json.dumps(tonnage_by_dia),
-        status="ROUTED",
+        status="SAVED",
         notes=payload.notes,
     )
     db.add(rfq_row)
@@ -168,7 +189,7 @@ def create_rfq(payload: RFQCreateRequest, db: Session) -> RFQResponse | None:
             region=s.regions_served,
             supports_bvbs=s.supports_bvbs,
             estimated_lead_days=s.estimated_lead_days,
-            status="QUEUED: supplier notification not yet connected",
+            status="Preview only",
         )
         for s in suppliers
     ]
@@ -179,7 +200,7 @@ def create_rfq(payload: RFQCreateRequest, db: Session) -> RFQResponse | None:
         total_tonnage_tonnes=total_tonnes,
         tonnage_by_diameter_kg=tonnage_by_dia,
         routed_suppliers=previews,
-        status="ROUTED",
+        status="SAVED",
         created_at=datetime.now(timezone.utc).isoformat(),
     )
 
@@ -235,7 +256,7 @@ def list_project_runs(db: Session, limit: int = 40) -> list[ProjectRunSummary]:
 
 
 def list_offcuts(db: Session) -> list[OffcutItemOut]:
-    rows = db.query(OffcutInventory).order_by(OffcutInventory.created_at.desc()).all()
+    rows = db.query(OffcutInventory).filter(OffcutInventory.quantity > 0, OffcutInventory.status == "AVAILABLE").order_by(OffcutInventory.created_at.desc()).all()
     return [
         OffcutItemOut(
             id=r.id,
@@ -252,7 +273,7 @@ def list_offcuts(db: Session) -> list[OffcutItemOut]:
 
 
 def add_offcut(payload: OffcutCreateRequest, db: Session) -> OffcutItemOut:
-    oid = f"OFF-{str(uuid.uuid4())[:6].upper()}"
+    oid = "OFF-" + uuid.uuid4().hex
     row = OffcutInventory(
         id=oid,
         site_name=payload.site_name,
@@ -276,45 +297,71 @@ def add_offcut(payload: OffcutCreateRequest, db: Session) -> OffcutItemOut:
     )
 
 
-def harvest_offcuts_from_run(run_id: str, site_name: str, db: Session) -> list[OffcutItemOut]:
-    """Save reusable offcuts (>= 1000 mm) from a completed run into site offcut inventory."""
+def inventory_action(run_id: str, action: str, site_name: str, db: Session) -> list[OffcutItemOut]:
+    """Claim physical pieces atomically. A cut on a remainder is not another piece."""
     res = load_optimization_run(run_id, db)
     if not res:
-        return []
-    created: list[OffcutItemOut] = []
-    for cand in res.reusable_offcuts:
-        oid = f"OFF-{str(uuid.uuid4())[:6].upper()}"
-        row = OffcutInventory(
-            id=oid,
-            site_name=site_name,
-            diameter_mm=cand.diameter_mm,
-            length_mm=cand.length_mm,
-            quantity=cand.quantity,
-            source_run_id=run_id,
-            status="AVAILABLE",
-        )
+        raise ValueError("Run not found")
+    if action == "consume" and (not site_name.strip() or site_name == "ALL" or len(site_name) > 80):
+        raise ValueError("Choose a specific site for the remaining stock")
+    if action != "consume" and not res.offcuts_used:
+        raise ValueError("No inventory pieces in this plan")
+    if db.query(OffcutInventory).filter_by(source_run_id=run_id).first():
+        raise ValueError("This run has already been harvested")
+
+    # Net out intermediate lengths generated and then cut again within this run.
+    balance = Counter()
+    for cut in res.offcuts_used:
+        balance[cut.offcut_id, cut.offcut_length_mm] += 1
+        balance[cut.offcut_id, cut.remaining_mm] -= 1
+    pieces = sum(n for n in balance.values() if n > 0)
+    if action == "reserve" or not res.offcuts_used:
+        try:
+            db.add(InventoryRun(run_id=run_id, project=res.project_name, pieces=pieces,
+                                status="RESERVED" if action == "reserve" else "CONSUMED"))
+            db.flush()
+        except IntegrityError as exc:
+            db.rollback()
+            raise ValueError("This run is already reserved or consumed") from exc
+    else:
+        claim = db.query(InventoryRun).filter_by(run_id=run_id, status="RESERVED")
+        changed = (claim.delete() if action == "release" else claim.update({"status": "CONSUMED"}))
+        if changed != 1:
+            raise ValueError("Reserve this plan first or check whether it was already consumed")
+
+    pending = []
+    for (oid, length), count in sorted(balance.items()):
+        batch = db.query(OffcutInventory).filter_by(id=oid)
+        if count > 0 and action == "reserve":
+            updated = batch.filter(OffcutInventory.status == "AVAILABLE",
+                                   OffcutInventory.length_mm == length,
+                                   OffcutInventory.quantity >= count).update({
+                                       "quantity": OffcutInventory.quantity - count})
+            if updated != 1:
+                raise ValueError("Stock changed. Recalculate before reserving.")
+        elif count > 0 and action == "release":
+            batch.update({"quantity": OffcutInventory.quantity + count, "status": "AVAILABLE"})
+        elif count < 0 and length >= 1000 and action == "consume":
+            source = batch.one()
+            pending.append((source.site_name, source.diameter_mm, length, -count))
+    if action == "consume":
+        pending.extend((site_name, c.diameter_mm, c.length_mm, c.quantity) for c in res.reusable_offcuts)
+    created = []
+    for site, dia, length, qty in pending:
+        row = OffcutInventory(id="OFF-" + uuid.uuid4().hex, site_name=site, diameter_mm=dia,
+                              length_mm=length, quantity=qty, source_run_id=run_id, status="AVAILABLE")
         db.add(row)
         db.flush()
-        created.append(
-            OffcutItemOut(
-                id=row.id,
-                site_name=row.site_name,
-                diameter_mm=row.diameter_mm,
-                length_mm=row.length_mm,
-                quantity=row.quantity,
-                source_run_id=row.source_run_id,
-                status=row.status,
-                created_at=row.created_at.isoformat(),
-            )
-        )
+        created.append(OffcutItemOut(id=row.id, site_name=site, diameter_mm=dia, length_mm=length,
+                                    quantity=qty, source_run_id=run_id, status=row.status,
+                                    created_at=row.created_at.isoformat()))
     db.commit()
     return created
 
 
 def delete_offcut(offcut_id: str, db: Session) -> bool:
-    row = db.query(OffcutInventory).filter(OffcutInventory.id == offcut_id).first()
-    if not row:
-        return False
-    db.delete(row)
+    # Retain the row for any outstanding reservations and prior harvest receipts.
+    removed = db.query(OffcutInventory).filter_by(id=offcut_id, status="AVAILABLE").filter(
+        OffcutInventory.quantity > 0).update({"quantity": 0, "status": "REMOVED"})
     db.commit()
-    return True
+    return bool(removed)

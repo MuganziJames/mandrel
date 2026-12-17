@@ -82,13 +82,23 @@ export async function createOffcut(payload: {
   return res.json();
 }
 
-export async function harvestRunOffcuts(runId: string, siteName: string): Promise<OffcutItemOut[]> {
-  const res = await fetch(
-    `${API_BASE}/offcuts/from-run/${runId}?site_name=${encodeURIComponent(siteName)}`,
-    { method: 'POST' }
-  );
-  if (!res.ok) throw new Error('Failed to save offcuts from run');
+export interface Reservation {
+  run_id: string;
+  project: string;
+  pieces: number;
+}
+
+export async function reservations(): Promise<Reservation[]> {
+  const res = await fetch(`${API_BASE}/inventory/runs`);
+  if (!res.ok) throw new Error('Cannot load reservations');
   return res.json();
+}
+
+export async function changeInventory(run: string, action: 'reserve' | 'release' | 'consume', site: string) {
+  const res = await fetch(`${API_BASE}/inventory/${run}/${action}?site_name=${encodeURIComponent(site)}`, {method:'POST'});
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || 'Inventory update failed');
+  return data as OffcutItemOut[];
 }
 
 export async function deleteOffcut(offcutId: string): Promise<void> {

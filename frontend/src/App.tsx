@@ -129,13 +129,13 @@ export default function App() {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-bold tracking-tight text-sm">MANDREL</span>
+                <a href="/" className="font-bold tracking-tight text-sm" title="Mandrel home">MANDREL</a>
                 <span className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-slate-800 text-orange-400 border border-slate-700">
                   EN 1992-1-1 · BS 8666
                 </span>
               </div>
               <div className="text-[10px] text-slate-400 hidden sm:block">
-                Free Structural Rebar Optimization & Digital Steel Dispatch
+                Free reinforcement detailing, optimization and steel procurement.
               </div>
             </div>
           </div>
@@ -274,7 +274,7 @@ export default function App() {
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold shadow-sm transition disabled:opacity-40"
             >
               <Truck className="w-3.5 h-3.5" />
-              Get Cut-and-Bend Quotes
+              Request a quote
             </button>
           )}
         </div>
@@ -450,6 +450,7 @@ export default function App() {
                 {activeTab === 'cutting' && <CuttingStockDashboard result={result} />}
                 {activeTab === 'offcuts' && request && (
                   <OffcutInventoryPanel
+                    stale={stale || !!apiErrors.length}
                     request={request}
                     result={result}
                     onChangeRequest={setRequest}
@@ -463,7 +464,7 @@ export default function App() {
         </main>
       </div>
 
-      {showRFQ && result && <RFQModal result={result} onClose={() => setShowRFQ(false)} />}
+      {showRFQ && result && !stale && <RFQModal key={result.run_id} result={result} onClose={() => setShowRFQ(false)} />}
       {showProjects && (
         <ProjectsDashboardModal
           onLoadProject={(req) => {

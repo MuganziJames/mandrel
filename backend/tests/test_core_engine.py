@@ -290,3 +290,17 @@ def test_offcut_reuse_and_kes_costing() -> None:
     assert m_reused.offcuts_reused_count == 4
     assert len(used1) == 4
 
+
+
+def test_cutting_cache_isolated_by_demand_stock_and_lengths():
+    from app.core.optimizer import _cached_plan, _solve_diameter_milp
+
+    _cached_plan.cache_clear()
+    original = _solve_diameter_milp([3000], [4], 12000)
+    original[0][0][0] = 99
+    assert _solve_diameter_milp([3000], [4], 12000) == [([4], 1)]
+    _solve_diameter_milp([3000], [8], 12000)
+    _solve_diameter_milp([3000], [4], 6000)
+    _solve_diameter_milp([4000], [4], 12000)
+    assert _cached_plan.cache_info().hits == 1
+    assert _cached_plan.cache_info().misses == 4
