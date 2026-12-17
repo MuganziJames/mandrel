@@ -14,6 +14,48 @@ import {
 } from 'lucide-react';
 import type { ClashWarning, DetailedBar, MemberGeometry, OptimizationResponse } from '../types';
 
+// The plane follows the camera, but line coordinates stay fixed in world space.
+function createGroundGrid(y: number) {
+  const material = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: { radius: { value: 160 } },
+    vertexShader: `
+      varying vec3 world;
+      void main() {
+        world = (modelMatrix * vec4(position, 1.0)).xyz;
+        gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+      }
+    `,
+    fragmentShader: `
+      varying vec3 world;
+      uniform float radius;
+      float lines(float spacing) {
+        vec2 cell = world.xz / spacing;
+        vec2 pixel = max(fwidth(cell), vec2(0.00001));
+        vec2 edge = abs(fract(cell + 0.5) - 0.5) / pixel;
+        vec2 ink = (1.0 - smoothstep(vec2(0.0), vec2(1.0), edge))
+                 * (1.0 - smoothstep(vec2(0.15), vec2(0.5), pixel));
+        return max(ink.x, ink.y);
+      }
+      void main() {
+        vec3 ray = world - cameraPosition;
+        float fade = (1.0 - smoothstep(0.45, 0.96, length(ray) / radius))
+                   * smoothstep(0.015, 0.18, abs(normalize(ray).y));
+        float ink = max(lines(0.5) * 0.24, max(lines(5.0) * 0.42, lines(50.0) * 0.52));
+        gl_FragColor = vec4(0.42, 0.53, 0.65, ink * fade);
+      }
+    `,
+  });
+  material.forceSinglePass = true;
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+  plane.rotation.x = -Math.PI / 2;
+  plane.position.y = y;
+  plane.renderOrder = -1;
+  return plane;
+}
+
 interface Props {
   result: OptimizationResponse;
   selectedMemberName: string;
@@ -459,7 +501,13 @@ export const Beam3DViewport: React.FC<Props> = ({
     const box = new THREE.Box3().setFromObject(structureGroup);
     boundsRef.current = box;
 
-    if (showGrid && !box.isEmpty() && onGrid && viewMode === 'floor') {
+    const ground = showGrid && !box.isEmpty()
+      ? createGroundGrid(Math.min(lowestY, box.min.y) - 0.02)
+      : null;
+    if (ground) scene.add(ground);
+
+    // Actual support axes remain distinct from the background reference grid.
+    if (ground && onGrid && viewMode === 'floor') {
       const xs = new Set<number>(), zs = new Set<number>();
       for (const m of visibleMembers) for (const support of m.supports) {
         if (!support.node_id) continue;
@@ -473,15 +521,6 @@ export const Beam3DViewport: React.FC<Props> = ({
       for (const z of zs) points.push(new THREE.Vector3(box.min.x-1,y,z), new THREE.Vector3(box.max.x+1,y,z));
       scene.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points),
         new THREE.LineBasicMaterial({color: 0x64748b})));
-    } else if (showGrid && !box.isEmpty()) {
-      const center = new THREE.Vector3();
-      const size = new THREE.Vector3();
-      box.getCenter(center);
-      box.getSize(size);
-      const gridSize = Math.max(16, Math.ceil(Math.max(size.x, size.z) * 1.5));
-      const grid = new THREE.GridHelper(gridSize, Math.min(40, gridSize * 2), 0x334155, 0x1e293b);
-      grid.position.set(center.x, Math.min(lowestY, box.min.y) - 0.02, center.z);
-      scene.add(grid);
     }
 
     // Auto bounding-box camera fit (eliminates wasted whitespace!)
@@ -517,6 +556,17 @@ export const Beam3DViewport: React.FC<Props> = ({
     const animate = () => {
       rafId = requestAnimationFrame(animate);
       controls.update();
+      const far = Math.max(160, camera.position.distanceTo(controls.target) * 5);
+      if (camera.far !== far) {
+        camera.far = far;
+        camera.updateProjectionMatrix();
+      }
+      if (ground) {
+        ground.position.x = camera.position.x;
+        ground.position.z = camera.position.z;
+        ground.scale.setScalar(far);
+        ground.material.uniforms.radius.value = far;
+      }
       renderer.render(scene, camera);
     };
     animate();
@@ -538,6 +588,8 @@ export const Beam3DViewport: React.FC<Props> = ({
       observer.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      ground?.geometry.dispose();
+      ground?.material.dispose();
       controls.dispose();
       renderer.dispose();
     };
