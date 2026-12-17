@@ -51,7 +51,6 @@ export function Landing() {
     <main>
       <section className="md-hero">
         <div>
-          <div className="md-kicker"><i/> Reinforcement engineering</div>
           <h1>Professional<br/>rebar detailing.<br/><em>Free for everyone.</em></h1>
           <p>Model beams and columns, inspect reinforcement in 3D and plan every cut. Take your design from the first bar to a supplier quote request in one workspace.</p>
           <a className="md-start" href="/workspace">Open Mandrel <ArrowRight size={20}/></a>
