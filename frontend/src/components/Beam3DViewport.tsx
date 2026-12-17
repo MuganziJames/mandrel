@@ -153,6 +153,9 @@ export const Beam3DViewport: React.FC<Props> = ({
     scene.background = new THREE.Color(0x0b1220);
 
     const camera = new THREE.PerspectiveCamera(38, width / height, 0.05, 160);
+    // Keep the horizontal field of view when the canvas is taller than it is wide.
+    camera.zoom = Math.min(1, camera.aspect);
+    camera.updateProjectionMatrix();
     cameraRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -523,14 +526,16 @@ export const Beam3DViewport: React.FC<Props> = ({
       const w = container.clientWidth || 860;
       const h = container.clientHeight || 540;
       camera.aspect = w / h;
+      camera.zoom = Math.min(1, camera.aspect);
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
-    window.addEventListener('resize', onResize);
+    const observer = new ResizeObserver(onResize);
+    observer.observe(container);
 
     return () => {
       cancelAnimationFrame(rafId);
-      window.removeEventListener('resize', onResize);
+      observer.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       controls.dispose();
@@ -569,7 +574,7 @@ export const Beam3DViewport: React.FC<Props> = ({
   };
 
   return (
-    <div ref={wrapperRef} className="flex flex-col h-full bg-slate-950 text-white">
+    <div ref={wrapperRef} className="cage-view flex flex-col h-full bg-slate-950 text-white">
       {/* Row 1: View Mode Switcher + Member Selector + Camera Presets */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-900 border-b border-slate-800 text-xs">
         <div className="flex flex-wrap items-center gap-2">

@@ -47,3 +47,8 @@
  .md-switch button {padding:7px;gap:4px}
  .md-promises {font-size:12px;column-gap:9px}
 }
+
+@media (max-width: 600px) {
+  .md-home .md-switch button, .md-home .md-cap>button, .md-home .md-link { min-height: 40px; }
+  .md-home .md-model { margin-block: 10px; }
+}

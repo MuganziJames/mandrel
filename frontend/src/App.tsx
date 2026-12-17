@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { formatApiError, makeMember, validateRequest } from './validation';
 import { fetchPresets, getExportUrl, runOptimization } from './api';
+import './responsive.css';
 import { InputGridPanel } from './components/InputGridPanel';
 import { BeamViewport } from './components/BeamViewport';
 import { Beam3DViewport } from './components/Beam3DViewport';
@@ -44,6 +45,7 @@ export default function App() {
   const [request, setRequest] = useState<OptimizationRequest | null>(null);
   const [result, setResult] = useState<OptimizationResponse | null>(null);
   const [activeMemberIdx, setActiveMemberIdx] = useState(0);
+  const [mobileInputs, setMobileInputs] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>('viewport');
   const [loading, setLoading] = useState(false);
   const [presetId, setPresetId] = useState('');
@@ -119,9 +121,9 @@ export default function App() {
       ?.member_name ?? 'B1';
 
   return (
-    <div className="h-screen flex flex-col overflow-hidden bg-slate-100">
+    <div data-inputs={mobileInputs} className="workspace h-screen flex flex-col overflow-hidden bg-slate-100">
       {/* Top Engineering Studio Bar */}
-      <header className="h-14 bg-slate-950 text-white px-4 flex items-center justify-between gap-3 shrink-0 border-b border-slate-800">
+      <header className="workspace-header h-14 bg-slate-950 text-white px-4 flex items-center justify-between gap-3 shrink-0 border-b border-slate-800">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
             <div className="w-10 h-10 rounded-lg bg-white overflow-hidden shadow ring-1 ring-orange-500/60 shrink-0">
@@ -143,6 +145,7 @@ export default function App() {
           {presets.length > 0 && (
             <select
               onChange={(e) => handlePresetChange(e.target.value)}
+              aria-label="Project preset"
               value={presetId}
               title={presets.find((p) => p.id === presetId)?.description}
               className="hidden lg:block ml-3 max-w-[340px] bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-orange-500"
@@ -163,7 +166,12 @@ export default function App() {
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="workspace-actions flex items-center gap-2">
+          <button type="button" className="panel-toggle hidden rounded-lg bg-blue-600 text-xs font-semibold"
+            aria-controls="workspace-inputs" aria-expanded={mobileInputs}
+            onClick={() => setMobileInputs(v => !v)}>
+            {mobileInputs ? 'Results' : 'Inputs'}
+          </button>
           <button
             type="button"
             onClick={() => setShowProjects(true)}
@@ -186,7 +194,7 @@ export default function App() {
             ) : (
               <Play className="w-3.5 h-3.5 fill-current" />
             )}
-            Optimize & Detail
+            Optimize<span className="action-detail">&amp; Detail</span>
           </button>
 
           {/* Free Engineering Deliverables Dropdown */}
@@ -200,7 +208,7 @@ export default function App() {
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs font-medium transition disabled:opacity-40"
               >
                 <Download className="w-3.5 h-3.5 text-emerald-400" />
-                Free Exports
+                <span className="action-detail">Free</span> Exports
                 <ChevronDown className="w-3.5 h-3.5 opacity-70" />
               </button>
 
@@ -274,7 +282,7 @@ export default function App() {
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold shadow-sm transition disabled:opacity-40"
             >
               <Truck className="w-3.5 h-3.5" />
-              Request a quote
+              <span className="action-detail">Request a quote</span><span className="compact-quote hidden">Quote</span>
             </button>
           )}
         </div>
@@ -327,7 +335,7 @@ export default function App() {
       {/* Main Split Workspace */}
       <div className="flex-1 flex min-h-0">
         {/* Left Input Grid */}
-        <aside className="w-[380px] xl:w-[430px] shrink-0 h-full">
+        <aside id="workspace-inputs" className="w-[380px] xl:w-[430px] shrink-0 h-full">
           {request ? (
             <InputGridPanel
               request={request}
@@ -344,7 +352,8 @@ export default function App() {
         {/* Right Live Output Area */}
         <main className="flex-1 flex flex-col min-w-0 h-full">
           {/* Output Navigation Tabs + Live Savings Pill */}
-          <div className="px-4 bg-white border-b border-slate-200 flex items-center flex-wrap justify-between gap-2 shrink-0 overflow-x-auto whitespace-nowrap">
+          <div className="workspace-tabs px-4 bg-white border-b border-slate-200 flex items-center flex-wrap justify-between gap-2 shrink-0 overflow-x-auto whitespace-nowrap">
+            {outdated && <span className="mobile-stale hidden bg-amber-100 text-amber-900 text-xs px-2 py-1">Out of date</span>}
             <div className="flex items-center gap-1">
               {(
                 [
@@ -360,6 +369,7 @@ export default function App() {
                 <button
                   key={key}
                   type="button"
+                  aria-pressed={activeTab === key}
                   onClick={() => setActiveTab(key)}
                   className={`inline-flex items-center gap-1.5 px-3.5 py-3 text-xs font-semibold border-b-2 transition ${
                     activeTab === key

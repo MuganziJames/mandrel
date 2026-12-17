@@ -1,0 +1,107 @@
+/* Keep engineering drawings and tables at their natural scale inside scrollable panes. */
+.workspace { height: 100dvh; }
+.workspace-header > div:first-child { min-width: 0; }
+.workspace-header select { min-width: 0; }
+.workspace-actions { flex-shrink: 0; }
+.workspace-tabs > div:first-child { flex-shrink: 0; }
+.workspace-tabs button { white-space: nowrap; }
+.workspace .cage-view canvas { display: block; }
+.workspace .drawing-view > div:first-child > div:first-child {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.workspace .drawing-view > div:first-child button { flex-shrink: 0; }
+@media (max-width: 1279px) {
+  .workspace-header > div:first-child > div > div:last-child > div:last-child { display: none; }
+  .workspace-header select { display: block; margin: 0; width: 100%; }
+  .workspace-header > div:first-child > div { flex-shrink: 0; }
+  .workspace .workspace-tabs { padding-inline: 8px; gap: 0; }
+  .workspace-tabs button { padding-inline: 11px; }
+  .workspace-tabs > div:nth-child(2) { padding-block: 4px; }
+  .workspace .cage-view > div:nth-child(-n+2),
+  .workspace .drawing-view > div:nth-child(2) {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    flex-shrink: 0;
+    white-space: nowrap;
+    scrollbar-width: thin;
+  }
+  .workspace .cage-view > div:nth-child(-n+2) > *,
+  .workspace .drawing-view > div:nth-child(2) > * { flex-shrink: 0; flex-wrap: nowrap; }
+  .workspace .cage-view > div:nth-child(-n+2) button { min-height: 33px; }
+}
+@media (max-width: 1100px) {
+  .workspace-header > div:first-child span.font-mono { display: none; }
+  .workspace-header .action-detail { display: none; }
+  .workspace-header .compact-quote { display: inline; }
+  .workspace-header select { max-width: none; }
+  .workspace-header .workspace-actions button { min-height: 38px; }
+}
+@media (max-width: 959px) {
+  .workspace .workspace-header { height: auto; flex-wrap: wrap; gap: 7px; padding: 7px 10px; }
+  .workspace-header > div:first-child { width: 100%; }
+  .workspace-header select { height: 36px; flex: 1; }
+  .workspace-actions { width: 100%; gap: 5px; }
+  .workspace-actions > * { flex: 1; }
+  .workspace .workspace-actions button {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    width: 100%;
+    padding: 4px;
+    gap: 3px;
+  }
+  .workspace-actions .relative { position: static; }
+  .workspace-header { position: relative; }
+  .workspace-actions .absolute { right: 8px; top: 100%; margin: 0; max-height: 60dvh; overflow: auto; }
+  .workspace-actions .absolute a { min-height: 42px; }
+  .workspace[data-inputs=false] aside, .workspace[data-inputs=true] main { display: none; }
+  .workspace #workspace-inputs { width: 100%; }
+  .workspace #workspace-inputs > div { padding-bottom: env(safe-area-inset-bottom); }
+  .workspace #workspace-inputs .grid > div { min-width: 0; }
+  .workspace #workspace-inputs select { max-width: 100%; }
+  .workspace .workspace-tabs { flex-wrap: nowrap; scrollbar-width: thin; }
+  .workspace .workspace-tabs > div:nth-child(2) { display: none; }
+  .workspace main > div:last-child { min-width: 0; }
+  .workspace main .overflow-y-auto, .workspace aside { overflow-wrap: anywhere; }
+  .workspace main table { overflow-wrap: normal; }
+  .workspace > .rounded-xl { max-height: 20dvh; overflow-y: auto; margin: 4px; }
+  .workspace .cage-view .absolute.top-3.left-3 { display: none; }
+  .workspace .cage-view .absolute.right-3 { max-height: 35%; overflow: auto; max-width: calc(100% - 24px); }
+  .workspace .cage-view .absolute.bottom-3 { max-height: 55%; }
+  .workspace .projects-dialog { display: block; overflow-y: auto; }
+  .workspace .projects-dialog .grid-cols-4 { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .workspace .fixed.inset-0 { padding: 8px; }
+  .workspace .fixed.inset-0 .p-6, .workspace .fixed.inset-0 .px-6 { padding: 14px; }
+  .workspace .fixed.inset-0 .flex.justify-between { flex-wrap: wrap; gap: 6px; }
+  .workspace .fixed.inset-0 .flex.justify-between > div:first-child { min-width: 0; flex: 1; }
+  .workspace input:not([type=checkbox]):not([type=range]), .workspace select, .workspace textarea {
+    font-size: 16px;
+    min-height: 38px;
+    min-width: 0;
+  }
+  .workspace input[type=checkbox] { width: 18px; height: 18px; flex-shrink: 0; }
+}
+@media (max-width: 600px) {
+  .workspace-header .workspace-actions button { flex-direction: column; font-size: 11px; min-height: 43px; }
+  .workspace-actions button svg.opacity-70 { display: none; }
+  .workspace .workspace-actions .panel-toggle { font-size: 12px; }
+  .workspace main .p-5 { padding: 10px; }
+  .workspace main .p-4 { padding: 12px; }
+  .workspace main .overflow-y-auto .flex.items-center.justify-between { flex-wrap: wrap; gap: 6px; }
+  .workspace .drawing-view > div:first-child { padding: 6px 10px; }
+  .workspace .drawing-view > div:first-child button { min-height: 33px; }
+  .workspace .drawing-view > div:nth-child(2) { padding: 5px 10px; }
+  .workspace .cage-view > div:nth-child(-n+2) { padding: 5px 8px; }
+  .workspace #workspace-inputs .grid-cols-3 { grid-template-columns: repeat(2,minmax(0,1fr)); }
+
+}
+@media (max-height: 500px) and (max-width: 959px) {
+  .workspace .workspace-header { flex-wrap: nowrap; }
+  .workspace-header > div:first-child { width: 35%; }
+  .workspace-header > div:first-child > div { display: none; }
+  .workspace .workspace-actions { flex: 1; }
+  .workspace .drawing-view > div:first-child { flex-wrap: nowrap; overflow-x: auto; padding-block: 3px; }
+  .workspace .drawing-view > div:nth-child(2) { display: none; }
+}
+@media (max-width:959px) { .workspace-tabs .mobile-stale { display:block; position:sticky; left:0; } }

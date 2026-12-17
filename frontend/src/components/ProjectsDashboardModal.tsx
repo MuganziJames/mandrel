@@ -44,7 +44,7 @@ export const ProjectsDashboardModal: React.FC<Props> = ({ onLoadProject, onClose
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-4">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[86vh] flex flex-col overflow-hidden">
+      <div className="projects-dialog bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[86vh] flex flex-col overflow-hidden">
         <div className="px-6 py-4 bg-slate-950 text-white flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <FolderKanban className="w-5 h-5 text-orange-400" />

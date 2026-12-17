@@ -74,7 +74,7 @@ export const BeamViewport: React.FC<Props> = ({
   const secH = beamPxH;
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="drawing-view flex flex-col h-full">
       {/* Viewport Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-white border-b border-slate-200">
         <div className="flex items-center gap-2">
